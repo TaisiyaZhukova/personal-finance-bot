@@ -199,17 +199,12 @@ def add_operation(operation_type, category, amount, date, comment):
         value_input_option="USER_ENTERED",
     )
 
-    operation_date = datetime.strptime(
-        date,
-        "%d.%m.%Y",
-    ).date()
-
     update_operation_note(
-        operation_date,
+        date,
         operation_type,
         category,
     )
-    
+
     return operation_id
 
 
