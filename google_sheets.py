@@ -248,9 +248,9 @@ def delete_operation(operation_id):
                 category,
             )
 
-            return True
+            return row
 
-    return False
+    return None
 
 def get_previous_balance():
     """Получает остаток прошлого месяца из листа Шаблон."""
