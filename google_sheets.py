@@ -4,6 +4,7 @@ import gspread
 from dotenv import load_dotenv
 from google.oauth2.service_account import Credentials
 from decimal import Decimal, InvalidOperation
+from datetime import datetime
 
 load_dotenv()
 
@@ -25,6 +26,123 @@ spreadsheet = client.open_by_key(spreadsheet_id)
 operations_sheet = spreadsheet.worksheet("Операции")
 template_sheet = spreadsheet.worksheet("Шаблон")
 
+MONTH_NAMES = [
+    "Январь",
+    "Февраль",
+    "Март",
+    "Апрель",
+    "Май",
+    "Июнь",
+    "Июль",
+    "Август",
+    "Сентябрь",
+    "Октябрь",
+    "Ноябрь",
+    "Декабрь",
+]
+
+
+def get_month_sheet_name(operation_date):
+    """Возвращает название листа месяца по дате операции."""
+
+    month_name = MONTH_NAMES[operation_date.month - 1]
+    year = str(operation_date.year)[-2:]
+
+    return f"{month_name} {year}"
+
+
+def find_operation_cell(operation_date, operation_type, category):
+    """Находит ячейку операции на соответствующем месячном листе."""
+
+    sheet_name = get_month_sheet_name(operation_date)
+
+    try:
+        month_sheet = spreadsheet.worksheet(sheet_name)
+    except gspread.WorksheetNotFound:
+        return None, None
+
+    if operation_type == "Доход":
+        category_range = "A7:A11"
+        day_range = "E5:AI5"
+    else:
+        category_range = "A16:A38"
+        day_range = "E14:AI14"
+
+    categories = month_sheet.get(category_range)
+
+    category_row = None
+
+    for index, row in enumerate(categories, start=1):
+        if row and row[0].strip() == category:
+            if operation_type == "Доход":
+                category_row = 6 + index
+            else:
+                category_row = 15 + index
+
+            break
+
+    if category_row is None:
+        return None, None
+
+    days = month_sheet.get(day_range)
+
+    day_number = operation_date.day
+    day_column = None
+
+    for index, row in enumerate(days[0], start=5):
+        if str(row).strip() == str(day_number):
+            day_column = index
+            break
+
+    if day_column is None:
+        return None, None
+
+    cell = gspread.utils.rowcol_to_a1(
+        category_row,
+        day_column,
+    )
+
+    return month_sheet, cell
+
+def update_operation_note(
+    operation_date,
+    operation_type,
+    category,
+):
+    """Обновляет заметку у ячейки операции."""
+
+    month_sheet, cell = find_operation_cell(
+        operation_date,
+        operation_type,
+        category,
+    )
+
+    if month_sheet is None or cell is None:
+        return
+
+    rows = operations_sheet.get_all_values()
+
+    comments = []
+
+    for row in rows[1:]:
+        if len(row) < 6:
+            continue
+
+        _, date_value, type_value, category_value, amount, comment = row
+
+        if (
+            date_value == operation_date.strftime("%d.%m.%Y")
+            and type_value == operation_type
+            and category_value == category
+            and comment.strip()
+        ):
+            comments.append(
+                f"{amount} ₽ — {comment.strip()}"
+            )
+
+    note = "\n".join(comments)
+
+    month_sheet.update_note(cell, note)
 
 def get_categories(operation_type):
     """Получает категории доходов или расходов из листа Шаблон."""
@@ -81,6 +199,17 @@ def add_operation(operation_type, category, amount, date, comment):
         value_input_option="USER_ENTERED",
     )
 
+    operation_date = datetime.strptime(
+        date,
+        "%d.%m.%Y",
+    ).date()
+
+    update_operation_note(
+        operation_date,
+        operation_type,
+        category,
+    )
+    
     return operation_id
 
 
@@ -143,6 +272,8 @@ def get_current_balance():
         )
     except InvalidOperation:
         return Decimal("0")
+
+
 
 def get_all_operations():
     """Возвращает все операции без заголовка."""
