@@ -481,7 +481,8 @@ async def recent_operations(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     operations = get_recent_operations(10)
-
+    operations.reverse()
+    
     if not operations:
         await update.message.reply_text("Операций пока нет.")
         return
