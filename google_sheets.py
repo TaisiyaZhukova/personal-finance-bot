@@ -223,20 +223,34 @@ def get_recent_operations(limit=10):
 
 
 def delete_operation(operation_id):
-    """Удаляет операцию по её ID."""
+    """Удаляет операцию и обновляет заметку соответствующей ячейки."""
 
-    values = operations_sheet.get_all_values()
+    rows = operations_sheet.get_all_values()
 
-    if len(values) <= 1:
-        return None
+    for row_index, row in enumerate(rows[1:], start=2):
+        if not row:
+            continue
 
-    for row_number, row in enumerate(values[1:], start=2):
-        if row and row[0] == str(operation_id):
-            deleted_operation = row
-            operations_sheet.delete_rows(row_number)
-            return deleted_operation
+        if str(row[0]) == str(operation_id):
+            operation_date = datetime.strptime(
+                row[1],
+                "%d.%m.%Y",
+            ).date()
 
-    return None
+            operation_type = row[2]
+            category = row[3]
+
+            operations_sheet.delete_rows(row_index)
+
+            update_operation_note(
+                operation_date,
+                operation_type,
+                category,
+            )
+
+            return True
+
+    return False
 
 def get_previous_balance():
     """Получает остаток прошлого месяца из листа Шаблон."""
