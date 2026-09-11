@@ -129,6 +129,21 @@ def get_previous_balance():
     except InvalidOperation:
         return Decimal("0")
 
+def get_current_balance():
+    """Получает текущий остаток из ячейки B2 из листа Шаблон"""
+
+    value = template_sheet.acell("B2").value
+
+    if not value:
+        return Decimal("0")
+
+    try:
+        return Decimal(
+            value.replace(" ", "").replace(",", ".")
+        )
+    except InvalidOperation:
+        return Decimal("0")
+
 def get_all_operations():
     """Возвращает все операции без заголовка."""
 
