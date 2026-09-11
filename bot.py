@@ -28,6 +28,7 @@ from google_sheets import (
     delete_operation,
     get_all_operations,
     get_previous_balance,
+    get_current_balance,
 )
 
 MOSCOW_TZ = ZoneInfo("Europe/Moscow")
@@ -594,6 +595,7 @@ async def statistics_selected(
         title = "Прошлый месяц"
 
     operations = get_all_operations()
+    current_balance = get_current_balance()
 
     total_income = Decimal("0")
     total_expenses = Decimal("0")
@@ -633,8 +635,12 @@ async def statistics_selected(
     if period == "month":
         previous_balance = get_previous_balance()
 
-    total_available = total_income + previous_balance
-    difference = total_available - total_expenses
+    if period in ("today", "week"):
+        total_available = current_balance
+        difference = total_available - total_expenses
+    else:
+        total_available = total_income + previous_balance
+        difference = total_available - total_expenses
 
     lines = [
         f"Статистика — {title}",
