@@ -1,0 +1,5 @@
+python-telegram-bot[webhooks]
+gspread
+google-auth
+python-dotenv
+tzdata
