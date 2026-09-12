@@ -128,13 +128,17 @@ def update_operation_note(
         if len(row) < 6:
             continue
 
-        _, date_value, type_value, category_value, amount, comment = row
+        date_value = row[1]
+        type_value = row[2]
+        category_value = row[3]
+        amount = row[4]
+        comment = row[5]
 
         if (
-            date_value == operation_date.strftime("%d.%m.%Y")
-            and type_value == operation_type
-            and category_value == category
-            and comment.strip()
+                date_value == operation_date.strftime("%d.%m.%Y")
+                and type_value == operation_type
+                and category_value == category
+                and comment.strip()
         ):
             comments.append(
                 f"{amount} ₽ — {comment.strip()}"
