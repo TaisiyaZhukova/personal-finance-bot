@@ -740,17 +740,14 @@ async def statistics_selected(
         if len(row) < 6:
             continue
 
-        operation_id = row[0]
-        operation_date = row[1]
         operation_type = row[2]
         category = row[3]
         amount = row[4]
-        comment = row[5]
         linked_operation_id = row[6] if len(row) >= 7 else ""
 
         try:
             operation_date = datetime.strptime(
-                operation_date,
+                row[1],
                 "%d.%m.%Y",
             ).date()
 
@@ -773,23 +770,36 @@ async def statistics_selected(
                 total_expenses += amount
                 categories[category] += amount
 
-    # Для текущего месяца учитываем остаток с прошлого месяца.
     previous_balance = Decimal("0")
 
-    if period == "month":
+    if period in ("month", "last_month"):
         previous_balance = get_previous_balance()
 
+    # Для сегодня и недели берём фактический текущий баланс
+    # и показываем его как доступную сумму на счёте.
     if period in ("today", "week"):
-        total_available = current_balance
-        difference = (
-            total_available
+        available_balance = (
+            current_balance
             - total_expenses
             - total_rounding
         )
+
+    # Для текущего месяца считаем остаток
+    # от прошлого месяца с учётом операций этого месяца.
+    elif period == "month":
+        available_balance = (
+            previous_balance
+            + total_income
+            - total_expenses
+            - total_rounding
+        )
+
+    # Для прошлого месяца рассчитываем,
+    # сколько денег было на конец этого месяца.
     else:
-        total_available = total_income + previous_balance
-        difference = (
-            total_available
+        available_balance = (
+            previous_balance
+            + total_income
             - total_expenses
             - total_rounding
         )
@@ -804,13 +814,18 @@ async def statistics_selected(
             f"Остаток прошлого месяца: +{previous_balance} ₽"
         )
 
-    lines.extend([
-        f"Доходы: +{total_income} ₽",
-        f"Всего доступно: {total_available} ₽",
-        f"Расходы: -{total_expenses} ₽",
-        f"Округление в капитал: -{total_rounding} ₽",
-        f"Осталось: {difference:+} ₽",
-    ])
+    if period == "last_month":
+        lines.extend([
+            f"Доходы: +{total_income} ₽",
+            f"Расходы: -{total_expenses} ₽",
+            f"Округление в капитал: -{total_rounding} ₽",
+        ])
+    else:
+        lines.extend([
+            f"Доходы: +{total_income} ₽",
+            f"Расходы: -{total_expenses} ₽",
+            f"Округление в капитал: -{total_rounding} ₽",
+        ])
 
     if categories:
         lines.extend(["", "Расходы по категориям:"])
@@ -823,6 +838,17 @@ async def statistics_selected(
             lines.append(
                 f"• {category}: {amount} ₽"
             )
+
+    lines.append("")
+
+    if period == "last_month":
+        lines.append(
+            f"Остаток на конец месяца: {available_balance} ₽"
+        )
+    else:
+        lines.append(
+            f"Доступно на счёте: {available_balance} ₽"
+        )
 
     await query.edit_message_text(
         "\n".join(lines)
