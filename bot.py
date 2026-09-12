@@ -780,11 +780,7 @@ async def statistics_selected(
     # Для сегодня и недели берём фактический текущий баланс
     # и показываем его как доступную сумму на счёте.
     if period in ("today", "week"):
-        available_balance = (
-            current_balance
-            - total_expenses
-            - total_rounding
-        )
+        available_balance = current_balance
 
     # Для текущего месяца считаем остаток
     # от прошлого месяца с учётом операций этого месяца.
