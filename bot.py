@@ -556,7 +556,10 @@ async def rounding_callback(
         # Если пользователь отказался от округления, сохраняем нулевое значение
         context.user_data["rounding_amount"] = Decimal("0")
 
-    # Небольшое техническое смс
+    # Удаляем сообщение с вопросом об округлении
+    await query.message.delete()
+
+    # Убираем основную клавиатуру
     await query.message.reply_text(
         "Заебись 👍",
         reply_markup=ReplyKeyboardRemove(),
