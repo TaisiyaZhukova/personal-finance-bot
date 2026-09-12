@@ -180,7 +180,14 @@ def get_next_id():
     return max(ids, default=0) + 1
 
 
-def add_operation(operation_type, category, amount, date, comment):
+def add_operation(
+    operation_type,
+    category,
+    amount,
+    date,
+    comment,
+    linked_operation_id=None,
+):
     """Добавляет новую операцию в таблицу."""
 
     operation_id = get_next_id()
@@ -192,6 +199,7 @@ def add_operation(operation_type, category, amount, date, comment):
         category,
         float(amount),
         comment,
+        linked_operation_id or "",
     ]
 
     operations_sheet.append_row(
@@ -223,34 +231,90 @@ def get_recent_operations(limit=10):
 
 
 def delete_operation(operation_id):
-    """Удаляет операцию и обновляет заметку соответствующей ячейки."""
+    """Удаляет операцию и связанное с ней округление."""
 
     rows = operations_sheet.get_all_values()
+
+    target_row = None
+    target_row_index = None
+    linked_operation_id = None
 
     for row_index, row in enumerate(rows[1:], start=2):
         if not row:
             continue
 
         if str(row[0]) == str(operation_id):
-            operation_date = datetime.strptime(
-                row[1],
-                "%d.%m.%Y",
-            ).date()
+            target_row = row
+            target_row_index = row_index
 
-            operation_type = row[2]
-            category = row[3]
+            if len(row) >= 7:
+                linked_operation_id = row[6] or None
 
-            operations_sheet.delete_rows(row_index)
+            break
 
-            update_operation_note(
-                operation_date,
-                operation_type,
-                category,
+    if target_row is None:
+        return None
+
+    operation_date = datetime.strptime(
+        target_row[1],
+        "%d.%m.%Y",
+    ).date()
+
+    operation_type = target_row[2]
+    category = target_row[3]
+
+    operations_sheet.delete_rows(target_row_index)
+
+    update_operation_note(
+        operation_date,
+        operation_type,
+        category,
+    )
+
+    # Ищем округление, связанное с этой операцией.
+    if linked_operation_id is None:
+        linked_operation_id = str(operation_id)
+
+    rows_after_delete = operations_sheet.get_all_values()
+
+    rounding_to_delete = None
+
+    for row_index, row in enumerate(
+        rows_after_delete[1:],
+        start=2,
+    ):
+        if len(row) < 7:
+            continue
+
+        if str(row[6]) == str(linked_operation_id):
+            rounding_to_delete = (
+                row_index,
+                row,
             )
+            break
 
-            return row
+    if rounding_to_delete is not None:
+        rounding_row_index, rounding_row = rounding_to_delete
 
-    return None
+        rounding_date = datetime.strptime(
+            rounding_row[1],
+            "%d.%m.%Y",
+        ).date()
+
+        rounding_type = rounding_row[2]
+        rounding_category = rounding_row[3]
+
+        operations_sheet.delete_rows(
+            rounding_row_index,
+        )
+
+        update_operation_note(
+            rounding_date,
+            rounding_type,
+            rounding_category,
+        )
+
+    return target_row
 
 def get_previous_balance():
     """Получает остаток прошлого месяца из листа Шаблон."""
