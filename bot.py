@@ -390,9 +390,10 @@ async def comment_entered(
 
     # Для расходов сначала спрашиваем про округление
     if context.user_data["operation_type"] == "Расход":
-        # Небольшое техническое смс
+        # Заменяем клавиатуру с кнопками "Пропустить" и "Отменить"
+        # на клавиатуру только с кнопкой "Отменить"
         await update.message.reply_text(
-            "Четко 😎",
+            "Принято.",
             reply_markup=cancel_keyboard(),
         )
 
@@ -418,7 +419,13 @@ async def comment_entered(
 
         return ROUNDING
 
-    # Для доходов округление не используется, поэтому сразу переходим к подтверждению
+    # Для дохода округление не используется,
+    # поэтому сразу убираем обычную клавиатуру
+    await update.message.reply_text(
+        "Принято.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+
     return await show_confirmation(update, context)
 
 async def show_confirmation(
@@ -904,19 +911,11 @@ async def statistics_selected(
             f"Остаток прошлого месяца: +{previous_balance} ₽"
         )
 
-    # Добавляем основные показатели
-    if period == "last_month":
-        lines.extend([
-            f"Доходы: +{total_income} ₽",
-            f"Расходы: -{total_expenses} ₽",
-            f"Округление в капитал: -{total_rounding} ₽",
-        ])
-    else:
-        lines.extend([
-            f"Доходы: +{total_income} ₽",
-            f"Расходы: -{total_expenses} ₽",
-            f"Округление в капитал: -{total_rounding} ₽",
-        ])
+    lines.extend([
+        f"Доходы: +{total_income} ₽",
+        f"Расходы: -{total_expenses} ₽",
+        f"Округление в капитал: -{total_rounding} ₽",
+    ])
 
     # Если есть расходы по категориям, выводим отдельный раздел
     if categories:
@@ -934,17 +933,14 @@ async def statistics_selected(
 
     lines.append("")
 
-    # Добавляем итоговые показатели
-    lines.extend([
-        f"Доходы: +{total_income} ₽",
-        f"Расходы: -{total_expenses} ₽",
-        f"Округление в капитал: -{total_rounding} ₽",
-    ])
-
-    # Превращение списка строк в одно большое смс
-    await query.edit_message_text(
-        "\n".join(lines)
-    )
+    if period in ("today", "week", "month"):
+        lines.append(
+            f"Доступно на счёте сейчас: {current_balance} ₽"
+        )
+    else:
+        lines.append(
+            f"Остаток на конец месяца: {previous_balance} ₽"
+        )
 
 async def delete_operation_callback(
     update: Update,
