@@ -171,7 +171,7 @@ async def show_categories(update, context):
 
         # Отправляем отдельное сообщение, чтобы заменить основную клавиатуру на кнопку отмены
         await update.callback_query.message.reply_text(
-            "Действие можно отменить.",
+            "Можешь отменить, в целом 👌",
             reply_markup=cancel_keyboard(),
         )
     else:
@@ -183,7 +183,7 @@ async def show_categories(update, context):
 
         # Отправляем отдельное смс, чтобы заменить основную клавиатуру на внопку отмены
         await update.message.reply_text(
-            "Действие можно отменить.",
+            "Можешь отменить, в целом 👌",
             reply_markup=cancel_keyboard(),
         )
 
@@ -388,14 +388,14 @@ async def comment_entered(
 
     context.user_data["comment"] = comment
 
-    # Небольшое техническое смс
-    await update.message.reply_text(
-        "Принято.",
-        reply_markup=cancel_keyboard(),
-    )
-
     # Для расходов сначала спрашиваем про округление
     if context.user_data["operation_type"] == "Расход":
+        # Небольшое техническое смс
+        await update.message.reply_text(
+            "Четко 😎",
+            reply_markup=cancel_keyboard(),
+        )
+
         keyboard = InlineKeyboardMarkup(
             [
                 [
@@ -543,7 +543,7 @@ async def rounding_callback(
 
     # Небольшое техническое смс
     await query.message.reply_text(
-        "Принято.",
+        "Заебись 👍",
         reply_markup=ReplyKeyboardRemove(),
     )
 
@@ -569,7 +569,7 @@ async def confirmation(
         )
 
         await query.message.reply_text(
-            "Главное меню:",
+            "Что ещё?",
             reply_markup=main_keyboard(),
         )
 
@@ -650,7 +650,7 @@ async def confirmation(
     )
 
     await query.message.reply_text(
-        "Главное меню:",
+        "Что ещё?",
         reply_markup=main_keyboard(),
     )
 
@@ -672,7 +672,7 @@ async def cancel_operation(
 
     await update.message.reply_text(
         "Операция отменена.\n\n"
-        "Главное меню:",
+        "Что ещё?",
         reply_markup=main_keyboard(),
     )
 
