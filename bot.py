@@ -1,63 +1,75 @@
-import os
-from datetime import timedelta, datetime
-from zoneinfo import ZoneInfo
-from decimal import Decimal, InvalidOperation, ROUND_UP
-from collections import defaultdict
+import os                                                   # Стандартный модуль Python для взаимодействия с ОС, используется для чтения переменных окружения
+from datetime import timedelta, datetime                    # Работает с промежутком времени, время и дата
+from zoneinfo import ZoneInfo                               # Работа с часовыми поясами
+from decimal import Decimal, InvalidOperation, ROUND_UP     # Для корректных финансовых подсчетов, проверка на число, округление наверх
+from collections import defaultdict                         # Специальный словарь (не выдает ошибку при отсутствующем ключе, а создает его просто)
 
-from dotenv import load_dotenv
+from dotenv import load_dotenv  # Библиотека для загрузки переменных из .env в переменные окружения ОС
+
+# Основные классы Телеграм
 from telegram import (
-    Update,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    ReplyKeyboardMarkup,
+    Update,                 # Входящее событие от ТГ
+    InlineKeyboardButton,   # Кнопки под конкретным сообщением
+    InlineKeyboardMarkup,   # Разметка inline-кнопок
+    ReplyKeyboardMarkup,    # Кнопки внизу вместо обычной клавиатуры
+    ReplyKeyboardRemove,
 )
+
+# Инструменты управления логикой бота
 from telegram.ext import (
-    Application,
-    CommandHandler,
-    CallbackQueryHandler,
-    ConversationHandler,
-    MessageHandler,
-    ContextTypes,
-    filters,
+    Application,            # Само приложение бота
+    CommandHandler,         # Обработка команд вроде /start
+    CallbackQueryHandler,   # Обработка нажатия inline-кнопки
+    ConversationHandler,    # Управление многошаговым диалогом
+    MessageHandler,         # Обработка обычных смс
+    ContextTypes,           # Типы контекста, доступного обработчикам
+    filters,                # Фильтры для сообщений
 )
 
+"""
+Функции, которые отвечают за работу с Google Sheets
+bot.py не знает, как именно устроена таблица, он только вызывает функции, которые исполняются в файле google_sheets.py
+"""
 from google_sheets import (
-    get_categories,
-    add_operation,
-    get_recent_operations,
-    delete_operation,
-    get_all_operations,
-    get_previous_balance,
-    get_current_balance,
+    get_categories,             # Получение категории
+    add_operation,              # Добавление операции
+    get_recent_operations,      # Получение операции
+    delete_operation,           # Удаление операции
+    get_all_operations,         # Получение всех операций
+    get_previous_balance,       # Получение предыдущего баланса
+    get_current_balance,        # Получение текущего баланса
 )
 
-MOSCOW_TZ = ZoneInfo("Europe/Moscow")
+MOSCOW_TZ = ZoneInfo("Europe/Moscow")   # Определение часового пояса Москвы, важно для облачного сервиса, так как на нем может быть другой часовой пояс
 
-load_dotenv()
+load_dotenv()   # Загружаем переменные из .env
 
+# Получаем секретные и конфигурационные значения из переменных окружения
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ALLOWED_USER_ID = int(os.getenv("ALLOWED_USER_ID"))
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 
-CATEGORY, DATE_SELECT, AMOUNT, COMMENT, ROUNDING, CONFIRM = range(6)
+CATEGORY, DATE_SELECT, AMOUNT, COMMENT, ROUNDING, CONFIRM = range(6)    # Категория, дата операции, сумма, комментарий, округление, подтверждение становятся цифрами
 
-
+# Буквально создать функцию, которая получает update и возвращает True или False
 def is_allowed(update: Update) -> bool:
-    """Проверяет, что ботом пользуется разрешённый пользователь."""
+    """Проверяет, что ботом пользуется разрешённый пользователь"""
 
-    user = update.effective_user
+    user = update.effective_user    # Получение пользователя, который зашел в бота и начал диалог
 
-    return user is not None and user.id == ALLOWED_USER_ID
+    return user is not None and user.id == ALLOWED_USER_ID      # Проверка на существование пользователя и на совпадение ID
 
 
 def main_keyboard():
-    """Главное меню."""
+    """Создает и возвращает главное меню"""
 
+    # Каждый внутренний список - это отдельная строка клавиатуры
     keyboard = [
         ["➖ Расход", "💰 Доход"],
         ["📊 Статистика", "📋 Последние операции"],
     ]
 
+    # Создаем объект клавиатуры ТГ
     return ReplyKeyboardMarkup(
         keyboard,
         resize_keyboard=True,
@@ -65,7 +77,7 @@ def main_keyboard():
 
 
 def cancel_keyboard():
-    """Клавиатура с кнопкой отмены."""
+    """Создание клавиатуры с кнопкой отмены"""
 
     return ReplyKeyboardMarkup(
         [["❌ Отменить"]],
@@ -73,14 +85,17 @@ def cancel_keyboard():
     )
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Запускает бота и показывает главное меню."""
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):    # async означает, что функция асинхронная
+    """Запускает бота и показывает главное меню"""
 
+    # Защита бота, если пользователь не разрешен, ничего не делаем
     if not is_allowed(update):
         return
 
+    # Очистка временных данных предыдущего диалога
     context.user_data.clear()
 
+    # Дожидаемся завершения этой операции, но не блокируем всю асинхронную систему + прикрепляем главное меню
     await update.message.reply_text(
         "Это твои финансы\n\n"
         "Что хочешь сделать?",
@@ -89,19 +104,19 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def start_expense(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Начинает добавление расхода."""
+    """Начинает добавление расхода"""
 
     if not is_allowed(update):
         return ConversationHandler.END
 
-    context.user_data.clear()
-    context.user_data["operation_type"] = "Расход"
+    context.user_data.clear()       # Стираем предыдущую операцию
+    context.user_data["operation_type"] = "Расход"      # Бот записывает себе, какая операция будет
 
-    return await show_categories(update, context)
+    return await show_categories(update, context)   # Функция не заканчивается, она передает управление дальше - выбор категории
 
 
 async def start_income(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Начинает добавление дохода."""
+    """Начинает добавление дохода"""
 
     if not is_allowed(update):
         return ConversationHandler.END
@@ -109,32 +124,38 @@ async def start_income(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     context.user_data["operation_type"] = "Доход"
 
+    # Переходим также к этапу выбора категории, но уже с доходами
     return await show_categories(update, context)
 
 
 async def show_categories(update, context):
-    """Показывает категории."""
+    """Показывает категории"""
 
+    # Получение ранее сохраненного типа операции
     operation_type = context.user_data["operation_type"]
-    categories = get_categories(operation_type)
 
-    buttons = []
+    categories = get_categories(operation_type)     # Функция из google_sheets.py - получение категорий
 
+    buttons = []    # Пустой список кнопок
+
+    # Проходим по списку с шагом два, чтобы получить попарные категории
     for i in range(0, len(categories), 2):
         row = []
 
-        for category in categories[i:i + 2]:
+        for category in categories[i:i + 2]:    # Берем максимум две категории
+            # Создаем одну inline-кнопку
             row.append(
                 InlineKeyboardButton(
-                    category,
-                    callback_data=f"category:{category}",
+                    category,   # То, что видит пользователь (Я)
+                    callback_data=f"category:{category}",   # То, что считывает бот для корректной обработки
                 )
             )
 
-        buttons.append(row)
+        buttons.append(row)     # Добавление готовой строки кнопок в общий список строк
 
-    keyboard = InlineKeyboardMarkup(buttons)
+    keyboard = InlineKeyboardMarkup(buttons)       # Превращаем обычный список в объект ТГ-разметки
 
+    # Выбираем текст в зависимости от типа операции
     text = (
         "Выбери статью расхода:"
         if operation_type == "Расход"
@@ -142,33 +163,50 @@ async def show_categories(update, context):
     )
 
     if update.callback_query:
+        # Если функция вызвана после нажатия inline-кнопки, то изменяем существующее сообщение с категориями
         await update.callback_query.edit_message_text(
             text,
             reply_markup=keyboard,
         )
+
+        # Отправляем отдельное сообщение, чтобы заменить основную клавиатуру на кнопку отмены
+        await update.callback_query.message.reply_text(
+            "Действие можно отменить.",
+            reply_markup=cancel_keyboard(),
+        )
     else:
+        # Если функция вызвана после обычного смс, отправляем новое смс с категориями
         await update.message.reply_text(
             text,
             reply_markup=keyboard,
         )
 
-    return CATEGORY
+        # Отправляем отдельное смс, чтобы заменить основную клавиатуру на внопку отмены
+        await update.message.reply_text(
+            "Действие можно отменить.",
+            reply_markup=cancel_keyboard(),
+        )
 
+    # Передаем состояние CATEGORY
+    return CATEGORY
 
 async def category_selected(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Сохраняет выбранную категорию."""
+    """Сохраняет выбранную категорию и переводит диалог к выбору даты"""
 
-    query = update.callback_query
+    query = update.callback_query   # При нажатии inline-кнопки информация находится внутри callback_query
+
+    # Сообщает ТГ, что нажатие кнопки обработано
     await query.answer()
 
-    category = query.data.split(":", 1)[1]
+    category = query.data.split(":", 1)[1]      # Берем второй элемент, то есть category: Продукты, берем Продукты
 
-    context.user_data["category"] = category
-    context.user_data.pop("rounding_amount", None)
+    context.user_data["category"] = category            # Сохраняем выбранную категорию во временных данных текущего диалога
+    context.user_data.pop("rounding_amount", None)      # Удаляем старое значение округления
 
+    # Создание кнопок выбора даты
     keyboard = InlineKeyboardMarkup(
         [
             [
@@ -196,6 +234,7 @@ async def category_selected(
         reply_markup=keyboard,
     )
 
+    # Следующий этап - DATE_SELECT
     return DATE_SELECT
 
 
@@ -203,31 +242,28 @@ async def date_selected(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Обрабатывает выбор даты."""
+    """Обрабатывает выбор даты через inline-кнопки"""
 
     query = update.callback_query
     await query.answer()
 
-    value = query.data.split(":", 1)[1]
+    value = query.data.split(":", 1)[1]     # Берет именно значение дня без ключа
 
     if value == "today":
-        selected_date = datetime.now(MOSCOW_TZ).date()
+        selected_date = datetime.now(MOSCOW_TZ).date()      # .date() отбрасывает время
 
-        context.user_data["date"] = selected_date
+        context.user_data["date"] = selected_date           # Сохранение даты
 
         await query.edit_message_text(
             f"Дата: {selected_date.strftime('%d.%m.%Y')}\n\n"
             "Введи сумму:"
         )
 
-        await query.message.reply_text(
-            "Действие можно отменить",
-            reply_markup=cancel_keyboard(),
-        )
-
+        # Переходим к выводу суммы
         return AMOUNT
 
     if value == "yesterday":
+        # Сначала получаем сегодняшнюю дату, затем отнимаем день
         selected_date = (
                 datetime.now(MOSCOW_TZ).date() - timedelta(days=1)
         )
@@ -239,13 +275,9 @@ async def date_selected(
             "Введи сумму:"
         )
 
-        await query.message.reply_text(
-            "Действие можно отменить",
-            reply_markup=cancel_keyboard(),
-        )
-
         return AMOUNT
 
+    # Если пользователь выбрал "Другая дата", то просим ввести дату вручную
     await query.edit_message_text(
         "Введи дату в формате ДД.ММ.ГГГГ.\n\n"
         "Например: 05.09.2026"
@@ -258,19 +290,23 @@ async def custom_date(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Принимает дату, введённую вручную."""
+    """Принимает дату, введённую вручную"""
 
-    text = update.message.text.strip()
+    text = update.message.text.strip()      # Получаем текст сообщения и удаляем пробелы в начале и в конце строки
 
+    # Проверяем кнопку отмены
     if text == "❌ Отменить":
         return await cancel_operation(update, context)
 
     try:
+        # Превращает строку в дату по шаблону
         selected_date = datetime.strptime(
             text,
             "%d.%m.%Y",
         ).date()
+    # Обработка ошибок, если написали ерунду
     except ValueError:
+        # Сообщаем пользователю об ошибке и остаемся в том же состоянии
         await update.message.reply_text(
             "Не получилось распознать дату.\n"
             "Введи её в формате ДД.ММ.ГГГГ.\n\n"
@@ -283,7 +319,6 @@ async def custom_date(
     await update.message.reply_text(
         f"Дата: {selected_date.strftime('%d.%m.%Y')}\n\n"
         "Введи сумму:",
-        reply_markup=cancel_keyboard(),
     )
 
     return AMOUNT
@@ -293,31 +328,35 @@ async def amount_entered(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Принимает сумму операции."""
+    """Принимает и проверяет сумму операции"""
 
     text = update.message.text.strip()
 
     if text == "❌ Отменить":
         return await cancel_operation(update, context)
 
-    text = text.replace(" ", "").replace(",", ".")
+    text = text.replace(" ", "").replace(",", ".")      # Превращаем число: "1 250,50" -> "1250,50" -> "1250.50"
 
     try:
-        amount = Decimal(text)
+        amount = Decimal(text)      # Превращает строку в точное десятичное число
     except InvalidOperation:
+        # Если пользователь ввел что-то неккоретное, сообщаем об ошибке
         await update.message.reply_text(
             "Не получилось распознать сумму.\n"
             "Напиши, например: 850 или 850,50."
         )
+
+        # Остаемся на этапе AMOUNT
         return AMOUNT
 
+    # Проверка введенной суммы
     if amount <= 0:
         await update.message.reply_text(
             "Сумма должна быть больше нуля."
         )
         return AMOUNT
 
-    context.user_data["amount"] = amount
+    context.user_data["amount"] = amount        # Сохраняем сумму
 
     await update.message.reply_text(
         "Добавить комментарий?\n\n"
@@ -335,7 +374,7 @@ async def comment_entered(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Принимает комментарий."""
+    """Принимает комментарий или позволяет его пропустить"""
 
     text = update.message.text.strip()
 
@@ -343,13 +382,19 @@ async def comment_entered(
         return await cancel_operation(update, context)
 
     if text == "Пропустить":
-        comment = ""
+        comment = ""        # Отсутствующий комментарий храним как пустую строку
     else:
-        comment = text
+        comment = text      # В ином случае сохраняем введеный текст
 
     context.user_data["comment"] = comment
 
-    # Для расходов сначала спрашиваем про округление.
+    # Небольшое техническое смс
+    await update.message.reply_text(
+        "Принято.",
+        reply_markup=cancel_keyboard(),
+    )
+
+    # Для расходов сначала спрашиваем про округление
     if context.user_data["operation_type"] == "Расход":
         keyboard = InlineKeyboardMarkup(
             [
@@ -373,23 +418,25 @@ async def comment_entered(
 
         return ROUNDING
 
-    # Для доходов округление не используется.
+    # Для доходов округление не используется, поэтому сразу переходим к подтверждению
     return await show_confirmation(update, context)
 
 async def show_confirmation(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Показывает пользователю данные операции перед сохранением."""
+    """Показывает пользователю данные операции перед сохранением"""
 
+    # Получение данных из context.user_data
     operation_type = context.user_data["operation_type"]
     category = context.user_data["category"]
     selected_date = context.user_data["date"]
     amount = context.user_data["amount"]
     comment = context.user_data["comment"]
 
-    comment_text = comment if comment else "—"
+    comment_text = comment if comment else "—"      # Если комментария нет, пишем пользователю "—"
 
+    # Создание списка строк будущего смс
     lines = [
         "Проверь операцию:",
         "",
@@ -399,6 +446,7 @@ async def show_confirmation(
         f"Сумма: {amount} ₽",
     ]
 
+    # .get() позволяет безопасно получить значение. Если ключа "rounding_amount" нет, используем 0
     rounding_amount = context.user_data.get(
         "rounding_amount",
         0,
@@ -406,6 +454,7 @@ async def show_confirmation(
 
     if operation_type == "Расход":
         if rounding_amount > 0:
+            # Превращаем значение в Decimal, чтобы не смешивать их с float
             total_amount = amount + Decimal(str(rounding_amount))
 
             lines.append(
@@ -423,6 +472,7 @@ async def show_confirmation(
         f"Комментарий: {comment_text}"
     )
 
+    # Создаем кнопки подтверждения
     keyboard = InlineKeyboardMarkup(
         [
             [
@@ -444,14 +494,16 @@ async def show_confirmation(
         ]
     )
 
-    text = "\n".join(lines)
+    text = "\n".join(lines)     # Соединение всех элементов списка строками переноса
 
+    # Если подтверждение вызвано после inline-кнопки, то редактируем существующее смс
     if update.callback_query:
         await update.callback_query.edit_message_text(
             text,
             reply_markup=keyboard,
         )
     else:
+        # Иначе отправляем новое смс
         await update.message.reply_text(
             text,
             reply_markup=keyboard,
@@ -463,16 +515,17 @@ async def rounding_callback(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Обрабатывает выбор округления покупки."""
+    """Обрабатывает выбор пользователя округления покупки"""
 
     query = update.callback_query
     await query.answer()
 
-    value = query.data.split(":", 1)[1]
+    value = query.data.split(":", 1)[1]     # Берем значение без ключа
 
     if value == "yes":
         amount = context.user_data["amount"]
 
+        # Сначала делим на 100, делимое округляем в большую сторону до целого, потом умножаем на 100
         rounded_amount = (
                 (amount / Decimal("100")).to_integral_value(
                     rounding=ROUND_UP
@@ -480,12 +533,19 @@ async def rounding_callback(
                 * Decimal("100")
         )
 
-        rounding_amount = rounded_amount - amount
+        rounding_amount = rounded_amount - amount   # В капитал вносим только разницу
 
         context.user_data["rounding_amount"] = rounding_amount
 
     else:
+        # Если пользователь отказался от округления, сохраняем нулевое значение
         context.user_data["rounding_amount"] = Decimal("0")
+
+    # Небольшое техническое смс
+    await query.message.reply_text(
+        "Принято.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
 
     return await show_confirmation(update, context)
 
@@ -493,7 +553,7 @@ async def confirmation(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Обрабатывает подтверждение операции."""
+    """Обрабатывает подтверждение операции (кнопки "Сохранить", "Изменить", "Отменить")"""
 
     query = update.callback_query
     await query.answer()
@@ -501,6 +561,7 @@ async def confirmation(
     action = query.data.split(":", 1)[1]
 
     if action == "cancel":
+        # Полностью очищаем временные данные
         context.user_data.clear()
 
         await query.edit_message_text(
@@ -515,10 +576,13 @@ async def confirmation(
         return ConversationHandler.END
 
     if action == "edit":
+        # Убираем старое округление. Для повторной операции оно будет рассчитано заново
         context.user_data.pop("rounding_amount", None)
 
+        # Возращаем пользователя к выбору категории
         return await show_categories(update, context)
 
+    # Для сохранения операции переходим в google_sheets.py и передаем компоненты
     operation_id = add_operation(
         operation_type=context.user_data["operation_type"],
         category=context.user_data["category"],
@@ -527,11 +591,13 @@ async def confirmation(
         comment=context.user_data["comment"],
     )
 
+    # Если округление не было сохранено, используем Decimal("0")
     rounding_amount = context.user_data.get(
         "rounding_amount",
         Decimal("0"),
     )
 
+    # Если это расход и округление больше нуля, создается отдельная связанная операция
     if (
         context.user_data["operation_type"] == "Расход"
         and rounding_amount > 0
@@ -545,12 +611,13 @@ async def confirmation(
                 f"Округление покупки "
                 f"{context.user_data['amount']} ₽"
             ),
-            linked_operation_id=operation_id,
+            linked_operation_id=operation_id,       # Связывает две записи, чтобы при удалении расхода, удалялось и округление
         )
 
     operation_type = context.user_data["operation_type"]
     amount = context.user_data["amount"]
 
+    # После сохранения даем возможность пользователю сразу отменить созданную операцию
     keyboard = InlineKeyboardMarkup(
         [
             [
@@ -587,8 +654,10 @@ async def confirmation(
         reply_markup=main_keyboard(),
     )
 
+    # После завершения операции временные данные удаляются
     context.user_data.clear()
 
+    # Закрываем ConversationHandler
     return ConversationHandler.END
 
 
@@ -596,8 +665,9 @@ async def cancel_operation(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Отменяет текущую операцию."""
+    """Отменяет текущую незавершенную операцию"""
 
+    # Удаление всех временных данных диалога
     context.user_data.clear()
 
     await update.message.reply_text(
@@ -606,6 +676,7 @@ async def cancel_operation(
         reply_markup=main_keyboard(),
     )
 
+    # Сообщаем, что диалог завершен
     return ConversationHandler.END
 
 
@@ -614,7 +685,10 @@ async def recent_operations(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_allowed(update):
         return
 
+    # Получение последних 10 операций из Google Sheets
     operations = get_recent_operations(10)
+
+    # Переворачиваем список
     operations.reverse()
 
     if not operations:
@@ -623,7 +697,9 @@ async def recent_operations(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text("Последние операции:")
 
+    # Перебираем операции одну за другой
     for operation in operations:
+        # Каждая операция приходит как список значений строки
         operation_id = operation[0]
         operation_date = operation[1]
         operation_type = operation[2]
@@ -638,9 +714,11 @@ async def recent_operations(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Сумма: {amount} ₽"
         )
 
+        # Если есть комментарий, добавляем его в смс
         if comment:
             text += f"\nКомментарий: {comment}"
 
+        # Для каждой операции создаем отдельную кнопку удаления
         keyboard = InlineKeyboardMarkup([
             [
                 InlineKeyboardButton(
@@ -659,7 +737,7 @@ async def statistics(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Показывает выбор периода статистики."""
+    """Показывает кнопки выбора периода статистики"""
 
     if not is_allowed(update):
         return
@@ -699,14 +777,14 @@ async def statistics_selected(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Формирует статистику за выбранный период."""
+    """Формирует статистику за выбранный период"""
 
     query = update.callback_query
     await query.answer()
 
     period = query.data.split(":", 1)[1]
 
-    today = datetime.now(MOSCOW_TZ).date()
+    today = datetime.now(MOSCOW_TZ).date()      # Получение сегодняшней даты по МСК
 
     if period == "today":
         start = today
@@ -714,51 +792,65 @@ async def statistics_selected(
         title = "Сегодня"
 
     elif period == "week":
-        start = today - timedelta(days=6)
+        start = today - timedelta(days=6)       # Последние 7 дней (сегодня + 6 предыдущих дней)
         end = today
         title = "Последние 7 дней"
 
     elif period == "month":
-        start = today.replace(day=1)
+        start = today.replace(day=1)            # Текущий месяц, переносит на дату начала месяца
         end = today
         title = "Этот месяц"
 
     else:
-        first_day_current = today.replace(day=1)
-        end = first_day_current - timedelta(days=1)
-        start = end.replace(day=1)
+        first_day_current = today.replace(day=1)    # Сначала получаем начало текущего месяца
+        end = first_day_current - timedelta(days=1) # Затем отнимаем один день, переносимся на конец прошлого месяца
+        start = end.replace(day=1)                  # Переносимся на начало прошлого месяца
         title = "Прошлый месяц"
 
+    # Получение всех операций из таблицы
     operations = get_all_operations()
+
+    # Получение текущего баланса
     current_balance = get_current_balance()
 
-    total_income = Decimal("0")
-    total_expenses = Decimal("0")
-    total_rounding = Decimal("0")
+    # Создание начальных значений для подсчетов
+    total_income = Decimal("0")     # Доходы
+    total_expenses = Decimal("0")   # Расходы
+    total_rounding = Decimal("0")   # Округление
 
+    # Если обратиться к отсутствующей категории будет автоматически создан Decimal()
     categories = defaultdict(Decimal)
 
+    # Проходим по всем операциям
     for row in operations:
+        # Если строка слишком короткая, пропускаем ее
         if len(row) < 6:
             continue
 
         operation_type = row[2]
         category = row[3]
         amount = row[4]
+
+        # Если столбца со связанной операцией нет, используем пустую строку
         linked_operation_id = row[6] if len(row) >= 7 else ""
 
         try:
+            # Преобразуем дату из строки Google Sheets в объект date
             operation_date = datetime.strptime(
                 row[1],
                 "%d.%m.%Y",
             ).date()
 
+            # Преобразуем сумму из строки в Decimal()
             amount = Decimal(
                 amount.replace(",", ".").replace(" ", "")
             )
+
+        # Некорректную строку просто пропускаем
         except (ValueError, InvalidOperation):
             continue
 
+        # Если операция находится за пределами выбранного периода, пропускаем
         if not start <= operation_date <= end:
             continue
 
@@ -766,24 +858,24 @@ async def statistics_selected(
             total_income += amount
 
         else:
-            if linked_operation_id:
+            if linked_operation_id:     # Если есть, то это округление
                 total_rounding += amount
-            else:
+            else:                       # Если нет, то обычный расход
                 total_expenses += amount
-                categories[category] += amount
+                categories[category] += amount  # Накапливает расходы по категориям
 
+    # Начально значение остатка прошлого месяца
     previous_balance = Decimal("0")
 
+    # Для статистики месяца нам нужен остаток прошлого месяца
     if period in ("month", "last_month"):
         previous_balance = get_previous_balance()
 
-    # Для сегодня и недели берём фактический текущий баланс
-    # и показываем его как доступную сумму на счёте.
+    # Для сегодня и недели берём фактический текущий баланс и показываем его как доступную сумму на счёте
     if period in ("today", "week"):
         available_balance = current_balance
 
-    # Для текущего месяца считаем остаток
-    # от прошлого месяца с учётом операций этого месяца.
+    # Для текущего месяца считаем остаток от прошлого месяца с учётом операций этого месяца (+ доходы, - расходы, - округления)
     elif period == "month":
         available_balance = (
             previous_balance
@@ -792,8 +884,7 @@ async def statistics_selected(
             - total_rounding
         )
 
-    # Для прошлого месяца рассчитываем,
-    # сколько денег было на конец этого месяца.
+    # Для прошлого месяца рассчитываем аналогично
     else:
         available_balance = (
             previous_balance
@@ -802,6 +893,7 @@ async def statistics_selected(
             - total_rounding
         )
 
+    # Сборка сообщения статистики, как список отдельных строк
     lines = [
         f"Статистика — {title}",
         "",
@@ -812,6 +904,7 @@ async def statistics_selected(
             f"Остаток прошлого месяца: +{previous_balance} ₽"
         )
 
+    # Добавляем основные показатели
     if period == "last_month":
         lines.extend([
             f"Доходы: +{total_income} ₽",
@@ -825,13 +918,15 @@ async def statistics_selected(
             f"Округление в капитал: -{total_rounding} ₽",
         ])
 
+    # Если есть расходы по категориям, выводим отдельный раздел
     if categories:
         lines.extend(["", "Расходы по категориям:"])
 
+        # Сортировка по сумме от большей к меньшей
         for category, amount in sorted(
             categories.items(),
-            key=lambda item: item[1],
-            reverse=True,
+            key=lambda item: item[1],       # Сокращенная функция: из каждой пары взять второй элемент
+            reverse=True,                   # Сортировка от большего к меньшему
         ):
             lines.append(
                 f"• {category}: {amount} ₽"
@@ -839,15 +934,14 @@ async def statistics_selected(
 
     lines.append("")
 
-    if period == "last_month":
-        lines.append(
-            f"Остаток на конец месяца: {available_balance} ₽"
-        )
-    else:
-        lines.append(
-            f"Доступно на счёте: {available_balance} ₽"
-        )
+    # Добавляем итоговые показатели
+    lines.extend([
+        f"Доходы: +{total_income} ₽",
+        f"Расходы: -{total_expenses} ₽",
+        f"Округление в капитал: -{total_rounding} ₽",
+    ])
 
+    # Превращение списка строк в одно большое смс
     await query.edit_message_text(
         "\n".join(lines)
     )
@@ -856,7 +950,7 @@ async def delete_operation_callback(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Удаляет операцию, которую пользователь только что отменил."""
+    """Удаляет операцию, которую пользователь только что создал"""
 
     if not is_allowed(update):
         return
@@ -864,16 +958,20 @@ async def delete_operation_callback(
     query = update.callback_query
     await query.answer()
 
+    # Получение ID операции из callback_data
     operation_id = query.data.split(":", 1)[1]
 
+    # Передача удаления в google_sheets.py
     deleted_operation = delete_operation(operation_id)
 
+    # Если операция не найдена (None)
     if deleted_operation is None:
         await query.edit_message_text(
             "Не удалось найти эту операцию."
         )
         return
 
+    # Получение данных удаленной строки
     operation_date = deleted_operation[1]
     operation_type = deleted_operation[2]
     category = deleted_operation[3]
@@ -888,7 +986,8 @@ async def delete_operation_callback(
     )
 
 async def delete_recent_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Показывает подтверждение удаления операции."""
+    """Показывает подтверждение удаления операции"""
+
     if not is_allowed(update):
         return
 
@@ -897,6 +996,7 @@ async def delete_recent_operation(update: Update, context: ContextTypes.DEFAULT_
 
     operation_id = query.data.split(":", 1)[1]
 
+    # Создание 2-х кнопок: удалить и отмена
     keyboard = InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
@@ -910,10 +1010,12 @@ async def delete_recent_operation(update: Update, context: ContextTypes.DEFAULT_
         ]
     ])
 
+    # Меняем только клавиатуру существующего смс
     await query.edit_message_reply_markup(reply_markup=keyboard)
 
 async def confirm_delete_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Удаляет выбранную операцию после подтверждения."""
+    """Удаляет выбранную операцию после подтверждения"""
+
     if not is_allowed(update):
         return
 
@@ -922,6 +1024,7 @@ async def confirm_delete_operation(update: Update, context: ContextTypes.DEFAULT
 
     operation_id = query.data.split(":", 1)[1]
 
+    # Удаляем операцию через слой Google Sheets
     deleted_operation = delete_operation(operation_id)
 
     if deleted_operation is None:
@@ -944,7 +1047,8 @@ async def confirm_delete_operation(update: Update, context: ContextTypes.DEFAULT
     )
 
 async def cancel_delete_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Отменяет удаление операции."""
+    """Отменяет удаление операции"""
+
     if not is_allowed(update):
         return
 
@@ -953,6 +1057,7 @@ async def cancel_delete_operation(update: Update, context: ContextTypes.DEFAULT_
 
     operation_id = query.data.split(":", 1)[1]
 
+    # Возвращение обычной кнопки удаления
     keyboard = InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
@@ -965,28 +1070,34 @@ async def cancel_delete_operation(update: Update, context: ContextTypes.DEFAULT_
     await query.edit_message_reply_markup(reply_markup=keyboard)
 
 def main():
-    """Запускает Telegram-бота."""
+    """Запускает Telegram-бота"""
 
+    # Строю объект Telegram-приложения
     application = (
+        # Цепочка методов
         Application.builder()
+
+        # Передача Telegram Bot API токен
         .token(BOT_TOKEN)
 
-        # Даём больше времени на подключение к Telegram
+        # Тайм-ауты обычных HTTP-запросов
         .connect_timeout(30)
         .read_timeout(30)
         .write_timeout(30)
 
-        # Отдельные настройки для получения сообщений
+        # Тайм-ауты для long polling-запросов getUpdates
         .get_updates_connect_timeout(30)
         .get_updates_read_timeout(30)
 
-        .build()
+        .build()    # Конфигурация закончена, создаем объект
     )
 
+    # Создание машины состояний для сценария добавления операции
     conversation_handler = ConversationHandler(
+        # Если пришло конкретное сообщение вызываем соответствующую функцию
         entry_points=[
             MessageHandler(
-                filters.Regex("^➖ Расход$"),
+                filters.Regex("^➖ Расход$"),        # ^ - начало строки, $ - конец строки, из-за них сообщение должно полностью совпасть с текстом
                 start_expense,
             ),
             MessageHandler(
@@ -994,41 +1105,54 @@ def main():
                 start_income,
             ),
         ],
+        # Что делать, когда бот находится в определенном состоянии
         states={
+            # Ожидание нажатия кнопки категории
             CATEGORY: [
+                # Если callback начинается с category:, то вызвать category_selected
                 CallbackQueryHandler(
                     category_selected,
                     pattern="^category:",
                 ),
             ],
             DATE_SELECT: [
+                # Для сегодня, вчера, Другая дата
                 CallbackQueryHandler(
                     date_selected,
                     pattern="^date:",
                 ),
+                # Для ручного ввода даты
                 MessageHandler(
-                    filters.TEXT & ~filters.COMMAND,
+                    filters.TEXT & ~filters.COMMAND,    # Сообщение является текстом И НЕ является командой
                     custom_date,
                 ),
             ],
+
+            # В этом состоянии ждем текстовую сумму
             AMOUNT: [
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
                     amount_entered,
                 ),
             ],
+
+            # Ждем комментарий
             COMMENT: [
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
                     comment_entered,
                 ),
             ],
+
+            # Ждем нажатия одной из кнопок confirm:*
             CONFIRM: [
                 CallbackQueryHandler(
                     confirmation,
                     pattern="^confirm:",
                 ),
             ],
+
+            # Ждем callback вида rounding:yes или rounding:no
             ROUNDING: [
                 CallbackQueryHandler(
                     rounding_callback,
@@ -1036,6 +1160,8 @@ def main():
                 ),
             ],
         },
+
+        # Если пользователь в течение разговора нажал "Отменить", операция заканчивается. Запасной путь
         fallbacks=[
             MessageHandler(
                 filters.Regex("^❌ Отменить$"),
@@ -1044,14 +1170,17 @@ def main():
         ],
     )
 
+    # Отдельно, потому что /start - это ТГ-команда и для нее используется CommandHandler
     application.add_handler(
         CommandHandler("start", start)
     )
 
+    # Добавляем машину состояний
     application.add_handler(
         conversation_handler
     )
 
+    # Отдельный сценарий: просмотр последних операций
     application.add_handler(
         MessageHandler(
             filters.Regex("^📋 Последние операции$"),
@@ -1059,6 +1188,7 @@ def main():
         )
     )
 
+    # Отдельный сценарий: просмотр статистики
     application.add_handler(
         MessageHandler(
             filters.Regex("^📊 Статистика$"),
@@ -1066,6 +1196,7 @@ def main():
         )
     )
 
+    # Обработчик нажатий кнопок stats:*
     application.add_handler(
         CallbackQueryHandler(
             statistics_selected,
@@ -1073,6 +1204,7 @@ def main():
         )
     )
 
+    # Обработчик кнопки delete:*
     application.add_handler(
         CallbackQueryHandler(
             delete_operation_callback,
@@ -1080,6 +1212,7 @@ def main():
         )
     )
 
+    # Обработчик кнопки delete_resent:*
     application.add_handler(
         CallbackQueryHandler(
             delete_recent_operation,
@@ -1087,6 +1220,7 @@ def main():
         )
     )
 
+    # Обработчик подтверждения удаления
     application.add_handler(
         CallbackQueryHandler(
             confirm_delete_operation,
@@ -1094,6 +1228,7 @@ def main():
         )
     )
 
+    # Обработчик отмены удаления
     application.add_handler(
         CallbackQueryHandler(
             cancel_delete_operation,
@@ -1101,16 +1236,21 @@ def main():
         )
     )
 
+    # Если существует переменная RENDER, значит, приложение запущено через него
     if os.getenv("RENDER"):
+
+        # На Render бот работает через webhook: ТГ сам отправляет обновления на адрес нашего сервера
         application.run_webhook(
-            listen="0.0.0.0",
-            port=int(os.getenv("PORT", "10000")),
-            url_path="telegram",
-            webhook_url=f"{os.getenv('RENDER_EXTERNAL_URL')}/telegram",
-            secret_token=WEBHOOK_SECRET,
+            listen="0.0.0.0",                                               # Разрешаем принимать подключения на всех сетевых интерфейсах
+            port=int(os.getenv("PORT", "10000")),                           # Render передает порт через переменную PORT
+            url_path="telegram",                                            # Пусть webhook внутри приложения
+            webhook_url=f"{os.getenv('RENDER_EXTERNAL_URL')}/telegram",     # Полный адрес, куда ТГ должен отправлять обновления
+            secret_token=WEBHOOK_SECRET,                                    # Секретный токен для проверки webhook-запросов
         )
     else:
+        # Локальный запуск polling
         application.run_polling()
 
+# Если файл запущен напрямую, выполнить main(). Если bot.py будет импортирован в другой файл, main() автоматически запускаться не будет
 if __name__ == "__main__":
     main()
