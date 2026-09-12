@@ -351,33 +351,30 @@ async def comment_entered(
 
     # Для расходов сначала спрашиваем про округление.
     if context.user_data["operation_type"] == "Расход":
-        return await rounding_choice(update, context)
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Да",
+                        callback_data="rounding:yes",
+                    ),
+                    InlineKeyboardButton(
+                        "Нет",
+                        callback_data="rounding:no",
+                    ),
+                ]
+            ]
+        )
+
+        await update.message.reply_text(
+            "Округлить эту покупку до 100 ₽?",
+            reply_markup=keyboard,
+        )
+
+        return ROUNDING
 
     # Для доходов округление не используется.
     return await show_confirmation(update, context)
-
-async def rounding_choice(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Спрашивает, нужно ли округлить покупку до 100 рублей."""
-
-    keyboard = [
-        [
-            InlineKeyboardButton(
-                "Да",
-                callback_data="rounding:yes",
-            ),
-            InlineKeyboardButton(
-                "Нет",
-                callback_data="rounding:no",
-            ),
-        ]
-    ]
-
-    await update.message.reply_text(
-        "Округлить эту покупку до 100 ₽?",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
-
-    return ROUNDING
 
 async def show_confirmation(
     update: Update,
