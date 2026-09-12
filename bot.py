@@ -437,9 +437,9 @@ async def comment_entered(
     return await show_confirmation(update, context)
 
 async def show_confirmation(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+) -> int:
     """Показывает пользователю данные операции перед сохранением"""
 
     # Получение данных из context.user_data
@@ -511,10 +511,13 @@ async def show_confirmation(
 
     text = "\n".join(lines)     # Соединение всех элементов списка строками переноса
 
-    # Если подтверждение вызвано после inline-кнопки, то редактируем существующее смс
+    # Если подтверждение вызвано после inline-кнопки, то удаляем старое смс и отправляем новое
     if update.callback_query:
-        await update.callback_query.edit_message_text(
-            text,
+        await update.callback_query.message.delete()
+
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            text=text,
             reply_markup=keyboard,
         )
     else:
@@ -556,10 +559,7 @@ async def rounding_callback(
         # Если пользователь отказался от округления, сохраняем нулевое значение
         context.user_data["rounding_amount"] = Decimal("0")
 
-    # Удаляем сообщение с вопросом об округлении
-    await query.message.delete()
-
-    # Убираем основную клавиатуру
+    # Небольшое техническое смс
     await query.message.reply_text(
         "Заебись 👍",
         reply_markup=ReplyKeyboardRemove(),
