@@ -39,7 +39,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 ALLOWED_USER_ID = int(os.getenv("ALLOWED_USER_ID"))
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 
-CATEGORY, DATE_SELECT, AMOUNT, COMMENT, CONFIRM = range(5)
+CATEGORY, DATE_SELECT, AMOUNT, COMMENT, ROUNDING, CONFIRM = range(6)
 
 
 def is_allowed(update: Update) -> bool:
@@ -392,6 +392,51 @@ async def comment_entered(
 
     return CONFIRM
 
+async def rounding_choice(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Спрашивает, нужно ли округлить покупку до 100 рублей."""
+
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "Да",
+                callback_data="rounding:yes",
+            ),
+            InlineKeyboardButton(
+                "Нет",
+                callback_data="rounding:no",
+            ),
+        ]
+    ]
+
+    await update.message.reply_text(
+        "Округлить эту покупку до 100 ₽?",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+    return ROUNDING
+
+async def rounding_callback(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор округления покупки."""
+
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "rounding:yes":
+        amount = context.user_data["amount"]
+
+        rounding_amount = (
+            (int(amount) + 99) // 100 * 100
+        ) - int(amount)
+
+        context.user_data["rounding_amount"] = rounding_amount
+
+    else:
+        context.user_data["rounding_amount"] = 0
+
+    return await confirmation(update, context)
 
 async def confirmation(
     update: Update,
@@ -428,6 +473,27 @@ async def confirmation(
         date=context.user_data["date"],
         comment=context.user_data["comment"],
     )
+
+    rounding_amount = context.user_data.get(
+        "rounding_amount",
+        0,
+    )
+
+    if (
+            context.user_data["operation_type"] == "Расход"
+            and rounding_amount > 0
+    ):
+        add_operation(
+            operation_type="Расход",
+            category="Капитал",
+            amount=rounding_amount,
+            date=context.user_data["date"],
+            comment=(
+                f"Округление покупки "
+                f"{context.user_data['amount']} ₽"
+            ),
+            linked_operation_id=operation_id,
+        )
 
     operation_type = context.user_data["operation_type"]
     amount = context.user_data["amount"]
@@ -482,7 +548,7 @@ async def recent_operations(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     operations = get_recent_operations(10)
     operations.reverse()
-    
+
     if not operations:
         await update.message.reply_text("Операций пока нет.")
         return
@@ -600,6 +666,7 @@ async def statistics_selected(
 
     total_income = Decimal("0")
     total_expenses = Decimal("0")
+    total_rounding = Decimal("0")
 
     categories = defaultdict(Decimal)
 
@@ -607,7 +674,13 @@ async def statistics_selected(
         if len(row) < 6:
             continue
 
-        _, operation_date, operation_type, category, amount, _ = row
+        operation_id = row[0]
+        operation_date = row[1]
+        operation_type = row[2]
+        category = row[3]
+        amount = row[4]
+        comment = row[5]
+        linked_operation_id = row[6] if len(row) >= 7 else ""
 
         try:
             operation_date = datetime.strptime(
@@ -626,9 +699,13 @@ async def statistics_selected(
 
         if operation_type == "Доход":
             total_income += amount
+
         else:
-            total_expenses += amount
-            categories[category] += amount
+            if linked_operation_id:
+                total_rounding += amount
+            else:
+                total_expenses += amount
+                categories[category] += amount
 
     # Для текущего месяца учитываем остаток с прошлого месяца.
     previous_balance = Decimal("0")
@@ -638,10 +715,18 @@ async def statistics_selected(
 
     if period in ("today", "week"):
         total_available = current_balance
-        difference = total_available - total_expenses
+        difference = (
+            total_available
+            - total_expenses
+            - total_rounding
+        )
     else:
         total_available = total_income + previous_balance
-        difference = total_available - total_expenses
+        difference = (
+            total_available
+            - total_expenses
+            - total_rounding
+        )
 
     lines = [
         f"Статистика — {title}",
@@ -657,6 +742,7 @@ async def statistics_selected(
         f"Доходы: +{total_income} ₽",
         f"Всего доступно: {total_available} ₽",
         f"Расходы: -{total_expenses} ₽",
+        f"Округление в капитал: -{total_rounding} ₽",
         f"Осталось: {difference:+} ₽",
     ])
 
@@ -851,6 +937,12 @@ def main():
                 CallbackQueryHandler(
                     confirmation,
                     pattern="^confirm:",
+                ),
+            ],
+            ROUNDING: [
+                CallbackQueryHandler(
+                    rounding_callback,
+                    pattern=r"^rounding:(yes|no)$",
                 ),
             ],
         },
