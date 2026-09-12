@@ -883,6 +883,7 @@ async def statistics_selected(
         else:
             if linked_operation_id:     # Если есть, то это округление
                 total_rounding += amount
+                categories[category] += amount  # Округление тоже относится к категории "Капитал"
             else:                       # Если нет, то обычный расход
                 total_expenses += amount
                 categories[category] += amount  # Накапливает расходы по категориям
