@@ -167,7 +167,8 @@ async def category_selected(
     category = query.data.split(":", 1)[1]
 
     context.user_data["category"] = category
-
+    context.user_data.pop("rounding_amount", None)
+    
     keyboard = InlineKeyboardMarkup(
         [
             [
@@ -348,49 +349,12 @@ async def comment_entered(
 
     context.user_data["comment"] = comment
 
-    operation_type = context.user_data["operation_type"]
-    category = context.user_data["category"]
-    selected_date = context.user_data["date"]
-    amount = context.user_data["amount"]
+    # Для расходов сначала спрашиваем про округление.
+    if context.user_data["operation_type"] == "Расход":
+        return await rounding_choice(update, context)
 
-    comment_text = comment if comment else "—"
-
-    text = (
-        "Проверь операцию:\n\n"
-        f"Тип: {operation_type}\n"
-        f"Категория: {category}\n"
-        f"Дата: {selected_date.strftime('%d.%m.%Y')}\n"
-        f"Сумма: {amount} ₽\n"
-        f"Комментарий: {comment_text}"
-    )
-
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "💾 Сохранить",
-                    callback_data="confirm:save",
-                ),
-                InlineKeyboardButton(
-                    "✏️ Изменить",
-                    callback_data="confirm:edit",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    "❌ Отменить",
-                    callback_data="confirm:cancel",
-                )
-            ],
-        ]
-    )
-
-    await update.message.reply_text(
-        text,
-        reply_markup=keyboard,
-    )
-
-    return CONFIRM
+    # Для доходов округление не используется.
+    return await show_confirmation(update, context)
 
 async def rounding_choice(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Спрашивает, нужно ли округлить покупку до 100 рублей."""
@@ -415,6 +379,89 @@ async def rounding_choice(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     return ROUNDING
 
+async def show_confirmation(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Показывает пользователю данные операции перед сохранением."""
+
+    operation_type = context.user_data["operation_type"]
+    category = context.user_data["category"]
+    selected_date = context.user_data["date"]
+    amount = context.user_data["amount"]
+    comment = context.user_data["comment"]
+
+    comment_text = comment if comment else "—"
+
+    lines = [
+        "Проверь операцию:",
+        "",
+        f"Тип: {operation_type}",
+        f"Категория: {category}",
+        f"Дата: {selected_date.strftime('%d.%m.%Y')}",
+        f"Сумма: {amount} ₽",
+    ]
+
+    rounding_amount = context.user_data.get(
+        "rounding_amount",
+        0,
+    )
+
+    if operation_type == "Расход":
+        if rounding_amount > 0:
+            total_amount = amount + Decimal(str(rounding_amount))
+
+            lines.append(
+                f"Округление в капитал: +{rounding_amount} ₽"
+            )
+            lines.append(
+                f"Всего списано: {total_amount} ₽"
+            )
+        else:
+            lines.append(
+                "Округление в капитал: нет"
+            )
+
+    lines.append(
+        f"Комментарий: {comment_text}"
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "💾 Сохранить",
+                    callback_data="confirm:save",
+                ),
+                InlineKeyboardButton(
+                    "✏️ Изменить",
+                    callback_data="confirm:edit",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    "❌ Отменить",
+                    callback_data="confirm:cancel",
+                )
+            ],
+        ]
+    )
+
+    text = "\n".join(lines)
+
+    if update.callback_query:
+        await update.callback_query.edit_message_text(
+            text,
+            reply_markup=keyboard,
+        )
+    else:
+        await update.message.reply_text(
+            text,
+            reply_markup=keyboard,
+        )
+
+    return CONFIRM
+
 async def rounding_callback(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -427,16 +474,19 @@ async def rounding_callback(
     if query.data == "rounding:yes":
         amount = context.user_data["amount"]
 
-        rounding_amount = (
-            (int(amount) + 99) // 100 * 100
-        ) - int(amount)
+        rounded_amount = (
+            (amount / Decimal("100")).to_integral_value()
+            * Decimal("100")
+        )
+
+        rounding_amount = rounded_amount - amount
 
         context.user_data["rounding_amount"] = rounding_amount
 
     else:
-        context.user_data["rounding_amount"] = 0
+        context.user_data["rounding_amount"] = Decimal("0")
 
-    return await confirmation(update, context)
+    return await show_confirmation(update, context)
 
 async def confirmation(
     update: Update,
@@ -464,6 +514,8 @@ async def confirmation(
         return ConversationHandler.END
 
     if action == "edit":
+        context.user_data.pop("rounding_amount", None)
+
         return await show_categories(update, context)
 
     operation_id = add_operation(
@@ -476,12 +528,12 @@ async def confirmation(
 
     rounding_amount = context.user_data.get(
         "rounding_amount",
-        0,
+        Decimal("0"),
     )
 
     if (
-            context.user_data["operation_type"] == "Расход"
-            and rounding_amount > 0
+        context.user_data["operation_type"] == "Расход"
+        and rounding_amount > 0
     ):
         add_operation(
             operation_type="Расход",
@@ -509,10 +561,23 @@ async def confirmation(
         ]
     )
 
+    if rounding_amount > 0:
+        result_text = (
+            f"Сохранено!\n\n"
+            f"{operation_type}: {amount} ₽\n"
+            f"Округление в капитал: +{rounding_amount} ₽\n"
+            f"Всего списано: {amount + rounding_amount} ₽\n"
+            f"ID операции: {operation_id}"
+        )
+    else:
+        result_text = (
+            f"Сохранено!\n\n"
+            f"{operation_type}: {amount} ₽\n"
+            f"ID операции: {operation_id}"
+        )
+
     await query.edit_message_text(
-        f"Сохранено!\n\n"
-        f"{operation_type}: {amount} ₽\n"
-        f"ID операции: {operation_id}",
+        result_text,
         reply_markup=keyboard,
     )
 
@@ -520,6 +585,8 @@ async def confirmation(
         "Главное меню:",
         reply_markup=main_keyboard(),
     )
+
+    context.user_data.clear()
 
     return ConversationHandler.END
 
