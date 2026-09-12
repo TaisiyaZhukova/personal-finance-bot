@@ -1,7 +1,7 @@
 import os
 from datetime import timedelta, datetime
 from zoneinfo import ZoneInfo
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_UP
 from collections import defaultdict
 
 from dotenv import load_dotenv
@@ -474,8 +474,10 @@ async def rounding_callback(
         amount = context.user_data["amount"]
 
         rounded_amount = (
-            (amount / Decimal("100")).to_integral_value()
-            * Decimal("100")
+                (amount / Decimal("100")).to_integral_value(
+                    rounding=ROUND_UP
+                )
+                * Decimal("100")
         )
 
         rounding_amount = rounded_amount - amount
