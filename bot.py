@@ -168,7 +168,7 @@ async def category_selected(
 
     context.user_data["category"] = category
     context.user_data.pop("rounding_amount", None)
-    
+
     keyboard = InlineKeyboardMarkup(
         [
             [
@@ -471,7 +471,9 @@ async def rounding_callback(
     query = update.callback_query
     await query.answer()
 
-    if query.data == "rounding:yes":
+    value = query.data.split(":", 1)[1]
+
+    if value == "yes":
         amount = context.user_data["amount"]
 
         rounded_amount = (
