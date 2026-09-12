@@ -228,7 +228,9 @@ async def category_selected(
         ]
     )
 
-    await query.edit_message_text(
+    await query.message.delete()
+
+    await query.message.reply_text(
         f"Категория: {category}\n\n"
         "Когда была операция?",
         reply_markup=keyboard,
@@ -254,7 +256,9 @@ async def date_selected(
 
         context.user_data["date"] = selected_date           # Сохранение даты
 
-        await query.edit_message_text(
+        await query.message.delete()
+
+        await query.message.reply_text(
             f"Дата: {selected_date.strftime('%d.%m.%Y')}\n\n"
             "Введи сумму:"
         )
@@ -270,7 +274,9 @@ async def date_selected(
 
         context.user_data["date"] = selected_date
 
-        await query.edit_message_text(
+        await query.message.delete()
+
+        await query.message.reply_text(
             f"Дата: {selected_date.strftime('%d.%m.%Y')}\n\n"
             "Введи сумму:"
         )
@@ -278,7 +284,9 @@ async def date_selected(
         return AMOUNT
 
     # Если пользователь выбрал "Другая дата", то просим ввести дату вручную
-    await query.edit_message_text(
+    await query.message.delete()
+
+    await query.message.reply_text(
         "Введи дату в формате ДД.ММ.ГГГГ.\n\n"
         "Например: 05.09.2026"
     )
@@ -651,7 +659,9 @@ async def confirmation(
             f"ID операции: {operation_id}"
         )
 
-    await query.edit_message_text(
+    await query.message.delete()
+
+    await query.message.reply_text(
         result_text,
         reply_markup=keyboard,
     )
@@ -924,7 +934,9 @@ async def statistics_selected(
             f"Остаток на конец месяца: {previous_balance} ₽"
         )
 
-    await query.edit_message_text(
+    await query.message.delete()
+
+    await query.message.reply_text(
         "\n".join(lines)
     )
 
