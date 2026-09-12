@@ -88,8 +88,11 @@ def cancel_keyboard():
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):    # async означает, что функция асинхронная
     """Запускает бота и показывает главное меню"""
 
-    # Защита бота, если пользователь не разрешен, ничего не делаем
+    # Защита бота, если пользователь не разрешен
     if not is_allowed(update):
+        await update.message.reply_text(
+            "Ты не Тая, иди нахуй."
+        )
         return
 
     # Очистка временных данных предыдущего диалога
