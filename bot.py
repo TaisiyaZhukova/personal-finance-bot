@@ -208,13 +208,21 @@ async def show_plan_progress(
 
     else:
         total_percent = (
-            total_actual / total_plan * Decimal("100")
+                total_actual / total_plan * Decimal("100")
+        )
+
+        total_bar = make_progress_bar(
+            float(total_percent),
+            length=20,
         )
 
         lines.extend([
-            "Итого:",
+            "",
+            "━━━━━━━━━━━━━━━━━━━━",
+            "ИТОГО",
+            "",
+            f"{total_bar} {total_percent:.0f}%",
             f"{total_actual} / {total_plan} ₽",
-            f"{total_percent:.0f}%",
         ])
 
     keyboard = InlineKeyboardMarkup(
@@ -485,11 +493,13 @@ async def show_next_plan_category(
                 InlineKeyboardButton(
                     "Без плана",
                     callback_data="plan_category:none",
-                ),
+                )
+            ],
+            [
                 InlineKeyboardButton(
                     "Настроить следующую",
                     callback_data="plan_category:next",
-                ),
+                )
             ],
             [
                 InlineKeyboardButton(
@@ -739,18 +749,24 @@ async def edit_plan_type_selected(
     context.user_data["edit_plan_operation_type"] = operation_type
 
     categories = get_categories(operation_type)
-
     buttons = []
 
+    row = []
+
     for category in categories:
-        buttons.append(
-            [
-                InlineKeyboardButton(
-                    category,
-                    callback_data=f"edit_category:{category}",
-                )
-            ]
+        row.append(
+            InlineKeyboardButton(
+                category,
+                callback_data=f"edit_category:{category}",
+            )
         )
+
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+
+    if row:
+        buttons.append(row)
 
     buttons.append(
         [
