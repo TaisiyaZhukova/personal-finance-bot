@@ -369,9 +369,21 @@ async def plan_category_action(
     action = query.data.split(":", 1)[1]
 
     if action == "edit":
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Назад",
+                        callback_data="plan_amount:back",
+                    )
+                ]
+            ]
+        )
+
         await query.message.edit_text(
             "Введи план для этой категории.\n\n"
-            "Например: 5000 или 5000,50."
+            "Например: 5000 или 5000,50.",
+            reply_markup=keyboard,
         )
 
         return PLAN_AMOUNT
@@ -558,14 +570,63 @@ async def edit_plan_category_selected(
         category,
     )
 
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="edit_plan_amount:back",
+                )
+            ]
+        ]
+    )
+
     await query.message.edit_text(
         f"{operation_type}\n\n"
         f"Категория: {category}\n"
         f"Текущий план: {current_plan} ₽\n\n"
-        "Введи новый план:"
+        "Введи новый план:",
+        reply_markup=keyboard,
     )
 
     return EDIT_PLAN_AMOUNT
+
+async def edit_plan_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает к выбору группы планов"""
+
+    query = update.callback_query
+    await query.answer()
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Доходы",
+                    callback_data="edit_plan_type:income",
+                ),
+                InlineKeyboardButton(
+                    "Расходы",
+                    callback_data="edit_plan_type:expense",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="planning_menu:back",
+                )
+            ],
+        ]
+    )
+
+    await query.message.edit_text(
+        "План какой группы изменить?",
+        reply_markup=keyboard,
+    )
+
+    return EDIT_PLAN_TYPE
 
 async def edit_plan_amount_entered(
     update: Update,
@@ -580,6 +641,8 @@ async def edit_plan_amount_entered(
             "Изменение отменено.",
             reply_markup=planning_keyboard(),
         )
+
+        context.user_data.clear()
 
         return PLANNING_MENU
 
@@ -630,6 +693,47 @@ async def edit_plan_amount_entered(
     context.user_data.clear()
 
     return PLANNING_MENU
+
+async def edit_plan_amount_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает к выбору категории"""
+
+    query = update.callback_query
+    await query.answer()
+
+    operation_type = context.user_data["edit_plan_operation_type"]
+
+    categories = get_categories(operation_type)
+
+    buttons = []
+
+    for category in categories:
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    category,
+                    callback_data=f"edit_category:{category}",
+                )
+            ]
+        )
+
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                "Назад",
+                callback_data="edit_plan:back",
+            )
+        ]
+    )
+
+    await query.message.edit_text(
+        "Выбери категорию:",
+        reply_markup=InlineKeyboardMarkup(buttons),
+    )
+
+    return EDIT_PLAN_CATEGORY
 
 def planning_keyboard():
     """Создает меню раздела планирования"""
@@ -1649,6 +1753,20 @@ async def cancel_delete_operation(update: Update, context: ContextTypes.DEFAULT_
 
     await query.edit_message_reply_markup(reply_markup=keyboard)
 
+async def plan_amount_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает к текущей категории"""
+
+    query = update.callback_query
+    await query.answer()
+
+    return await show_next_plan_category(
+        update,
+        context,
+    )
+
 def main():
     """Запускает Telegram-бота"""
 
@@ -1789,6 +1907,10 @@ def main():
                     filters.TEXT & ~filters.COMMAND,
                     plan_amount_entered,
                 ),
+                CallbackQueryHandler(
+                    plan_amount_back,
+                    pattern="^plan_amount:back$",
+                ),
             ],
 
             EDIT_PLAN_TYPE: [
@@ -1807,12 +1929,20 @@ def main():
                     edit_plan_category_selected,
                     pattern="^edit_category:",
                 ),
+                CallbackQueryHandler(
+                    edit_plan_back,
+                    pattern="^edit_plan:back$",
+                ),
             ],
 
             EDIT_PLAN_AMOUNT: [
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
                     edit_plan_amount_entered,
+                ),
+                CallbackQueryHandler(
+                    edit_plan_amount_back,
+                    pattern="^edit_plan_amount:back$",
                 ),
             ],
         },
