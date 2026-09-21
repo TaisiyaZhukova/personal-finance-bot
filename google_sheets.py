@@ -54,19 +54,24 @@ def get_month_sheet_name(operation_date):
 
     return f"{month_name} {year}"   # Получение название листа
 
+def get_month_sheet(month_date):
+    """Возвращает месячный лист по указанной дате"""
+
+    sheet_name = get_month_sheet_name(month_date)
+
+    try:
+        return spreadsheet.worksheet(sheet_name)
+    except gspread.WorksheetNotFound:
+        return None
 
 def find_operation_cell(operation_date, operation_type, category):
     """Находит ячейку операции на соответствующем месячном листе"""
 
-    # Сначала определяем, как называется нужный лист
-    sheet_name = get_month_sheet_name(operation_date)
-
-    # Пытаемся найти лист
-    try:
-        month_sheet = spreadsheet.worksheet(sheet_name)
+    # Получаем нужный месячный лист
+    month_sheet = get_month_sheet(operation_date)
 
     # Если такого листа нет, возвращаем два значения None
-    except gspread.WorksheetNotFound:
+    if month_sheet is None:
         return None, None
 
     # В таблице расходы и доходы находятся в разных диапазонах
@@ -207,6 +212,80 @@ def get_categories(operation_type):
 
     # Возвращаем готовый список категорий
     return categories
+
+def get_plan_cell(month_date, operation_type, category):
+    """Находит ячейку плана выбранной категории"""
+
+    month_sheet = get_month_sheet(month_date)
+
+    if month_sheet is None:
+        return None, None
+
+    if operation_type == "Доход":
+        category_range = "A7:A11"
+        first_row = 7
+    else:
+        category_range = "A16:A38"
+        first_row = 16
+
+    values = month_sheet.get(category_range)
+
+    for index, row in enumerate(values):
+        if row and row[0].strip() == category:
+            row_number = first_row + index
+            return month_sheet, f"B{row_number}"
+
+    return None, None
+
+def get_category_plan(month_date, operation_type, category):
+    """Получает план выбранной категории"""
+
+    month_sheet, cell = get_plan_cell(
+        month_date,
+        operation_type,
+        category,
+    )
+
+    if month_sheet is None or cell is None:
+        return Decimal("0")
+
+    value = month_sheet.acell(cell).value
+
+    if not value:
+        return Decimal("0")
+
+    try:
+        return Decimal(
+            value.replace(" ", "").replace(",", ".")
+        )
+    except InvalidOperation:
+        return Decimal("0")
+
+def set_category_plan(
+    month_date,
+    operation_type,
+    category,
+    amount,
+):
+    """Записывает новый план категории"""
+
+    month_sheet, cell = get_plan_cell(
+        month_date,
+        operation_type,
+        category,
+    )
+
+    if month_sheet is None or cell is None:
+        return False
+
+    month_sheet.update(
+        cell,
+        [[str(amount)]],
+        value_input_option="USER_ENTERED",
+    )
+
+    return True
+
 
 
 def get_next_id():
@@ -392,29 +471,36 @@ def delete_operation(operation_id):
     # Возвращаем удаленную основную строку
     return target_row
 
-def get_previous_balance():
-    """Получает остаток прошлого месяца из B1 из листа Шаблон"""
+def get_previous_balance(month_date):
+    """Получает остаток прошлого месяца из B1 нужного месячного листа"""
 
-    # acell() получает одну конкретную ячейку
-    value = template_sheet.acell("B1").value
+    month_sheet = get_month_sheet(month_date)
 
-    # Если ячейка пустая, считаем баланс = 0
+    if month_sheet is None:
+        return Decimal("0")
+
+    value = month_sheet.acell("B1").value
+
     if not value:
         return Decimal("0")
 
     try:
-        # Приводим значение к Decimal
         return Decimal(
             value.replace(" ", "").replace(",", ".")
         )
     except InvalidOperation:
-        # Если в ячейке находится не число, возвращаем ноль
         return Decimal("0")
 
-def get_current_balance():
-    """Получает текущий остаток из ячейки B2 из листа Шаблон"""
 
-    value = template_sheet.acell("B2").value
+def get_current_balance(month_date):
+    """Получает текущий остаток из B2 нужного месячного листа"""
+
+    month_sheet = get_month_sheet(month_date)
+
+    if month_sheet is None:
+        return Decimal("0")
+
+    value = month_sheet.acell("B2").value
 
     if not value:
         return Decimal("0")
