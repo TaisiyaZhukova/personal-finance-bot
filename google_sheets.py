@@ -1,33 +1,28 @@
-import os  # Стандартный модуль Python для работы с ОС
 from datetime import datetime  # Для преобразования строки с датой в объект даты
 from decimal import Decimal, InvalidOperation  # Для точных денежных вычислений
 
 import gspread  # Библиотека для работы с Google Sheets
-from dotenv import load_dotenv  # Для переменных окружения из .env
 from google.oauth2.service_account import Credentials  # Для создания учетных данных Google
 
-
-# Загружаем переменные из файла .env
-load_dotenv()
+from config import (
+    GOOGLE_CREDENTIALS_FILE,
+    SPREADSHEET_ID,
+)
 
 # SCOPES определяет разрешения, которые нужны приложению при работе с Google API
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
 ]
 
-# Получаем данные для подключения к Google Sheets
-credentials_file = os.getenv("GOOGLE_CREDENTIALS_FILE")
-spreadsheet_id = os.getenv("SPREADSHEET_ID")
-
 # Создание учетных данных Google на основе файла сервисного аккаунта
 credentials = Credentials.from_service_account_file(
-    credentials_file,
+    GOOGLE_CREDENTIALS_FILE,
     scopes=SCOPES,
 )
 
 # Подключаемся к Google Sheets и открываем нужную таблицу
 client = gspread.authorize(credentials)
-spreadsheet = client.open_by_key(spreadsheet_id)
+spreadsheet = client.open_by_key(SPREADSHEET_ID)
 
 operations_sheet = spreadsheet.worksheet("Операции")
 template_sheet = spreadsheet.worksheet("Шаблон")
