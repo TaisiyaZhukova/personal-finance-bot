@@ -2774,10 +2774,15 @@ def main():
         .build()
     )
 
-    application.job_queue.run_once(
+    application.job_queue.run_daily(
         send_weekly_report,
-        when=10,
-        name="weekly_report_test",
+        time=dt_time(
+            hour=20,
+            minute=0,
+            tzinfo=MOSCOW_TZ,
+        ),
+        days=(0,),
+        name="weekly_report",
     )
 
     # Создание машины состояний для сценария добавления операции
