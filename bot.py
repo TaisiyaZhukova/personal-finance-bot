@@ -307,7 +307,10 @@ async def planning_action(
     return PLANNING_MENU
 
 async def show_next_plan_category(
+    message,
     context: ContextTypes.DEFAULT_TYPE,
+    send_new=False,
+    prefix_text=None,
 ):
     """Показывает текущую категорию для настройки плана."""
 
@@ -316,26 +319,31 @@ async def show_next_plan_category(
 
     categories = get_categories(operation_type)
 
-    plan_message_id = context.user_data["plan_message_id"]
-    plan_chat_id = context.user_data["plan_chat_id"]
-
+    # Если категории закончились
     if index >= len(categories):
-        await context.bot.edit_message_text(
-            chat_id=plan_chat_id,
-            message_id=plan_message_id,
-            text=(
-                "Настройка планов закончена.\n\n"
-                "Что хочешь сделать?"
-            ),
-            reply_markup=planning_keyboard(),
+        text = (
+            "Настройка планов закончена.\n\n"
+            "Что хочешь сделать?"
         )
+
+        if prefix_text:
+            text = f"{prefix_text}\n\n{text}"
+
+        if send_new:
+            await message.reply_text(
+                text,
+                reply_markup=planning_keyboard(),
+            )
+        else:
+            await message.edit_text(
+                text,
+                reply_markup=planning_keyboard(),
+            )
 
         return PLANNING_MENU
 
     category = categories[index]
-
     today = datetime.now(MOSCOW_TZ).date()
-
     current_plan = get_category_plan(
         today,
         operation_type,
@@ -348,7 +356,7 @@ async def show_next_plan_category(
                 InlineKeyboardButton(
                     "Настроить план",
                     callback_data="plan_category:edit",
-                ),
+                )
             ],
             [
                 InlineKeyboardButton(
@@ -364,28 +372,40 @@ async def show_next_plan_category(
                 InlineKeyboardButton(
                     "Закончить настройку",
                     callback_data="plan_category:finish",
-                ),
+                )
             ],
             [
                 InlineKeyboardButton(
                     "Назад",
                     callback_data="plan_category:back",
-                ),
+                )
             ],
         ]
     )
 
-    await context.bot.edit_message_text(
-        chat_id=plan_chat_id,
-        message_id=plan_message_id,
-        text=(
-            f"{operation_type}\n\n"
-            f"Категория: {category}\n"
-            f"Текущий план: {current_plan} ₽\n\n"
-            "Что сделать?"
-        ),
-        reply_markup=keyboard,
+    text = (
+        f"{operation_type}\n\n"
+        f"Категория: {category}\n"
+        f"Текущий план: {current_plan} ₽\n\n"
+        "Что сделать?"
     )
+
+    # Если нужно отправить новое сообщение
+    if send_new:
+        if prefix_text:
+            text = f"{prefix_text}\n\n{text}"
+
+        await message.reply_text(
+            text,
+            reply_markup=keyboard,
+        )
+
+    # Обычный режим: изменяем существующее сообщение
+    else:
+        await message.edit_text(
+            text,
+            reply_markup=keyboard,
+        )
 
     return PLAN_CATEGORY_ACTION
 
@@ -406,7 +426,7 @@ async def plan_type_selected(
         context.user_data["plan_operation_type"] = "Расход"
 
     context.user_data["plan_index"] = 0
-    
+
     context.user_data["plan_message_id"] = query.message.message_id
     context.user_data["plan_chat_id"] = query.message.chat_id
 
@@ -435,9 +455,6 @@ async def plan_category_action(
             "Например: 5000 или 5000,50.",
             reply_markup=cancel_keyboard(),
         )
-
-        context.user_data["plan_message_id"] = query.message.message_id
-        context.user_data["plan_chat_id"] = query.message.chat_id
 
         return PLAN_AMOUNT
 
@@ -517,12 +534,7 @@ async def plan_category_action(
 
     return PLAN_CATEGORY_ACTION
 
-async def plan_amount_entered(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Принимает сумму плана и переходит к следующей категории."""
-
+async def plan_amount_entered(update, context):
     text = update.message.text.strip()
 
     if text == "❌ Отменить":
@@ -544,7 +556,6 @@ async def plan_amount_entered(
             "Не получилось распознать сумму.\n"
             "Напиши, например: 5000 или 5000,50."
         )
-
         return PLAN_AMOUNT
 
     if amount <= 0:
@@ -552,13 +563,11 @@ async def plan_amount_entered(
             "План должен быть больше нуля.\n"
             "Для нулевого плана используй «Без плана»."
         )
-
         return PLAN_AMOUNT
 
     operation_type = context.user_data["plan_operation_type"]
     index = context.user_data["plan_index"]
     category = get_categories(operation_type)[index]
-
     today = datetime.now(MOSCOW_TZ).date()
 
     success = set_category_plan(
@@ -573,18 +582,19 @@ async def plan_amount_entered(
             "Не удалось сохранить план.\n"
             "Проверь, что лист текущего месяца существует."
         )
-
         return PLAN_AMOUNT
 
+    # Переходим к следующей категории
     context.user_data["plan_index"] += 1
 
-    await update.message.reply_text(
-        f"План категории «{category}» сохранён: {amount} ₽"
-    )
-
+    # Показываем следующую категорию новым сообщением
     return await show_next_plan_category(
-        context.bot,
+        update.message,
         context,
+        send_new=True,
+        prefix_text=(
+            f"План категории «{category}» сохранён: {amount} ₽"
+        ),
     )
 
 async def edit_plan_type_selected(
