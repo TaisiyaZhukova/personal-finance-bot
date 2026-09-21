@@ -64,6 +64,8 @@ EDIT_PLAN_TYPE = 10
 EDIT_PLAN_CATEGORY = 11
 EDIT_PLAN_AMOUNT = 12
 PLAN_VIEW_TYPE = 13
+PLAN_SETUP = 14
+PLAN_FORECAST = 15
 
 # Буквально создать функцию, которая получает update и возвращает True или False
 def is_allowed(update: Update) -> bool:
@@ -251,6 +253,80 @@ async def show_plan_progress(
         reply_markup=keyboard,
     )
 
+async def plan_setup_action(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор способа настройки планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    value = query.data.split(":", 1)[1]
+
+    if value == "all":
+        await query.message.edit_text(
+            "Какие планы настроить?",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "Доходы",
+                            callback_data="plan_type:income",
+                        ),
+                        InlineKeyboardButton(
+                            "Расходы",
+                            callback_data="plan_type:expense",
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "Назад",
+                            callback_data="plan_setup:back",
+                        )
+                    ],
+                ]
+            ),
+        )
+
+        return PLAN_TYPE
+
+    if value == "one":
+        await query.message.edit_text(
+            "План какой группы изменить?",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "Доходы",
+                            callback_data="edit_plan_type:income",
+                        ),
+                        InlineKeyboardButton(
+                            "Расходы",
+                            callback_data="edit_plan_type:expense",
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "Назад",
+                            callback_data="plan_setup:back",
+                        )
+                    ],
+                ]
+            ),
+        )
+
+        return EDIT_PLAN_TYPE
+
+    if value == "back":
+        await query.message.edit_text(
+            "Планирование\n\n"
+            "Что хочешь сделать?",
+            reply_markup=planning_keyboard(),
+        )
+
+        return PLANNING_MENU
+
 async def start_planning(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -285,6 +361,98 @@ async def cancel_planning(
     )
 
     return ConversationHandler.END
+
+async def show_expense_forecast(message):
+    """Показывает прогноз расходов до конца месяца."""
+
+    today = datetime.now(MOSCOW_TZ).date()
+    month_start = today.replace(day=1)
+
+    operations = get_all_operations()
+
+    total_expenses = Decimal("0")
+
+    for row in operations:
+        if len(row) < 6:
+            continue
+
+        operation_date = row[1]
+        operation_type = row[2]
+        amount = row[4]
+
+        try:
+            operation_date = datetime.strptime(
+                operation_date,
+                "%d.%m.%Y",
+            ).date()
+
+            amount = Decimal(
+                str(amount).replace(",", ".").replace(" ", "")
+            )
+
+        except (ValueError, InvalidOperation):
+            continue
+
+        if not month_start <= operation_date <= today:
+            continue
+
+        if operation_type != "Расход":
+            continue
+
+        total_expenses += amount
+
+    days_passed = (today - month_start).days + 1
+
+    next_month = (
+        today.replace(day=28) + timedelta(days=4)
+    ).replace(day=1)
+
+    last_day = next_month - timedelta(days=1)
+
+    days_in_month = last_day.day
+    days_left = days_in_month - days_passed
+
+    average_per_day = (
+        total_expenses / Decimal(days_passed)
+    )
+
+    forecast_remaining = (
+        average_per_day * Decimal(days_left)
+    )
+
+    expected_month_expenses = (
+        total_expenses + forecast_remaining
+    )
+
+    text = (
+        "📊 Прогноз расходов\n\n"
+        f"{today.strftime('%B %Y')}\n\n"
+        f"Потрачено: {total_expenses:.2f} ₽\n"
+        f"Прошло дней: {days_passed}\n\n"
+        f"Средний расход в день:\n"
+        f"{average_per_day:.2f} ₽\n\n"
+        f"Осталось дней: {days_left}\n\n"
+        f"Прогноз до конца месяца:\n"
+        f"{forecast_remaining:.2f} ₽\n\n"
+        f"Ожидаемые расходы за месяц:\n"
+        f"{expected_month_expenses:.2f} ₽"
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="plan_forecast:back",
+                )
+            ]
+        ]
+    )
+
+    await message.edit_text(
+        text,
+        reply_markup=keyboard,
+    )
 
 async def planning_action(
     update: Update,
@@ -339,34 +507,39 @@ async def planning_action(
 
         return PLAN_VIEW_TYPE
 
-    if action == "setup":
-        keyboard = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        "Доходы",
-                        callback_data="plan_type:income",
-                    ),
-                    InlineKeyboardButton(
-                        "Расходы",
-                        callback_data="plan_type:expense",
-                    ),
-                ],
-                [
-                    InlineKeyboardButton(
-                        "Назад",
-                        callback_data="planning_menu:back",
-                    )
-                ],
-            ]
-        )
-
+    elif action == "setup":
         await query.message.edit_text(
-            "Какие планы настроить?",
-            reply_markup=keyboard,
+            "Настройка планов\n\n"
+            "Что хочешь сделать?",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "Настроить все планы",
+                            callback_data="plan_setup:all",
+                        )
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "Настроить один план",
+                            callback_data="plan_setup:one",
+                        )
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "Назад",
+                            callback_data="plan_setup:back",
+                        )
+                    ],
+                ]
+            ),
         )
 
-        return PLAN_TYPE
+    elif action == "forecast":
+        await show_expense_forecast(query.message)
+        return PLAN_FORECAST
+
+        return PLAN_SETUP
 
     if action == "edit":
         keyboard = InlineKeyboardMarkup(
@@ -396,6 +569,23 @@ async def planning_action(
         )
 
         return EDIT_PLAN_TYPE
+
+    return PLANNING_MENU
+
+async def plan_forecast_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает в меню планирования."""
+
+    query = update.callback_query
+    await query.answer()
+
+    await query.message.edit_text(
+        "Планирование\n\n"
+        "Что хочешь сделать?",
+        reply_markup=planning_keyboard(),
+    )
 
     return PLANNING_MENU
 
@@ -972,8 +1162,6 @@ async def edit_plan_amount_back(
     return EDIT_PLAN_CATEGORY
 
 def planning_keyboard():
-    """Создает меню раздела планирования"""
-
     keyboard = [
         [
             InlineKeyboardButton(
@@ -989,8 +1177,8 @@ def planning_keyboard():
         ],
         [
             InlineKeyboardButton(
-                "Изменить один план",
-                callback_data="planning:edit",
+                "Прогноз расходов",
+                callback_data="planning:forecast",
             )
         ],
         [
@@ -2089,6 +2277,20 @@ def main():
                 CallbackQueryHandler(
                     planning_action,
                     pattern="^planning:",
+                ),
+            ],
+
+            PLAN_SETUP: [
+                CallbackQueryHandler(
+                    plan_setup_action,
+                    pattern="^plan_setup:",
+                ),
+            ],
+
+            PLAN_FORECAST: [
+                CallbackQueryHandler(
+                    plan_forecast_back,
+                    pattern="^plan_forecast:back$",
                 ),
             ],
 
