@@ -1,4 +1,5 @@
 import os                                                   # Стандартный модуль Python для взаимодействия с ОС, используется для чтения переменных окружения
+import traceback
 from datetime import timedelta, datetime                    # Работает с промежутком времени, время и дата
 from zoneinfo import ZoneInfo                               # Работа с часовыми поясами
 from decimal import Decimal, InvalidOperation, ROUND_UP     # Для корректных финансовых подсчетов, проверка на число, округление наверх
@@ -99,67 +100,79 @@ async def show_plans(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Показывает планы текущего месяца"""
+    """Показывает планы текущего месяца."""
 
+    query = update.callback_query
     today = datetime.now(MOSCOW_TZ).date()
 
-    income_categories = get_categories("Доход")
-    expense_categories = get_categories("Расход")
+    try:
+        income_categories = get_categories("Доход")
+        expense_categories = get_categories("Расход")
 
-    lines = [
-        f"Планы на {today.strftime('%m.%Y')}",
-        "",
-        "Доходы:",
-    ]
+        lines = [
+            f"Планы на {today.strftime('%m.%Y')}",
+            "",
+            "Доходы:",
+        ]
 
-    for category in income_categories:
-        plan = get_category_plan(
+        for category in income_categories:
+            plan = get_category_plan(
+                today,
+                "Доход",
+                category,
+            )
+
+            lines.append(
+                f"• {category}: {plan} ₽"
+            )
+
+        total_income_plan = get_total_plan(
             today,
             "Доход",
-            category,
         )
 
-        lines.append(
-            f"• {category}: {plan} ₽"
-        )
+        lines.extend([
+            "",
+            f"Общий план доходов: {total_income_plan} ₽",
+            "",
+            "Расходы:",
+        ])
 
-    total_income_plan = get_total_plan(
-        today,
-        "Доход",
-    )
+        for category in expense_categories:
+            plan = get_category_plan(
+                today,
+                "Расход",
+                category,
+            )
 
-    lines.extend([
-        "",
-        f"Общий план доходов: {total_income_plan} ₽",
-        "",
-        "Расходы:",
-    ])
+            lines.append(
+                f"• {category}: {plan} ₽"
+            )
 
-    for category in expense_categories:
-        plan = get_category_plan(
+        total_expense_plan = get_total_plan(
             today,
             "Расход",
-            category,
         )
 
-        lines.append(
-            f"• {category}: {plan} ₽"
+        lines.extend([
+            "",
+            f"Общий план расходов: {total_expense_plan} ₽",
+        ])
+
+        await query.message.edit_text(
+            "\n".join(lines),
+            reply_markup=planning_keyboard(),
         )
 
-    total_expense_plan = get_total_plan(
-        today,
-        "Расход",
-    )
+    except Exception as error:
+        print("ОШИБКА ПРИ ПОКАЗЕ ПЛАНОВ:")
+        traceback.print_exc()
 
-    lines.extend([
-        "",
-        f"Общий план расходов: {total_expense_plan} ₽",
-    ])
-
-    await update.callback_query.message.edit_text(
-        "\n".join(lines),
-        reply_markup=planning_keyboard(),
-    )
+        await query.message.edit_text(
+            "Не удалось показать планы.\n\n"
+            f"Ошибка: {error}",
+            reply_markup=planning_keyboard(),
+        )
 
 async def start_planning(
     update: Update,
@@ -285,10 +298,10 @@ async def planning_action(
     return PLANNING_MENU
 
 async def show_next_plan_category(
-    update: Update,
+    message,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Показывает следующую категорию для настройки"""
+    """Показывает текущую категорию для настройки плана."""
 
     operation_type = context.user_data["plan_operation_type"]
     index = context.user_data["plan_index"]
@@ -296,7 +309,7 @@ async def show_next_plan_category(
     categories = get_categories(operation_type)
 
     if index >= len(categories):
-        await update.effective_message.edit_text(
+        await message.edit_text(
             "Настройка планов закончена.\n\n"
             "Что хочешь сделать?",
             reply_markup=planning_keyboard(),
@@ -347,7 +360,7 @@ async def show_next_plan_category(
         ]
     )
 
-    await update.effective_message.edit_text(
+    await message.edit_text(
         f"{operation_type}\n\n"
         f"Категория: {category}\n"
         f"Текущий план: {current_plan} ₽\n\n"
@@ -376,7 +389,7 @@ async def plan_type_selected(
     context.user_data["plan_index"] = 0
 
     return await show_next_plan_category(
-        update,
+        query.message,
         context,
     )
 
@@ -409,6 +422,14 @@ async def plan_category_action(
             reply_markup=keyboard,
         )
 
+        await query.message.reply_text(
+            "Введи сумму:",
+            reply_markup=cancel_keyboard(),
+        )
+
+        context.user_data["plan_message_id"] = query.message.message_id
+        context.user_data["plan_chat_id"] = query.message.chat_id
+
         return PLAN_AMOUNT
 
     if action == "none":
@@ -437,7 +458,7 @@ async def plan_category_action(
         context.user_data["plan_index"] += 1
 
         return await show_next_plan_category(
-            update,
+            query.message,
             context,
         )
 
@@ -445,7 +466,7 @@ async def plan_category_action(
         context.user_data["plan_index"] += 1
 
         return await show_next_plan_category(
-            update,
+            query.message,
             context,
         )
 
@@ -493,19 +514,19 @@ async def plan_amount_entered(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Принимает сумму плана"""
+    """Принимает сумму плана и переходит к следующей категории."""
 
     text = update.message.text.strip()
 
     if text == "❌ Отменить":
-        await update.message.reply_text(
-            "Настройка отменена.",
-            reply_markup=planning_keyboard(),
-        )
-
         context.user_data.clear()
 
-        return PLANNING_MENU
+        await update.message.reply_text(
+            "Настройка планов отменена.",
+            reply_markup=main_keyboard(),
+        )
+
+        return ConversationHandler.END
 
     text = text.replace(" ", "").replace(",", ".")
 
@@ -550,8 +571,18 @@ async def plan_amount_entered(
 
     context.user_data["plan_index"] += 1
 
+    plan_message_id = context.user_data["plan_message_id"]
+    plan_chat_id = context.user_data["plan_chat_id"]
+
+    next_message = await context.bot.edit_message_text(
+        chat_id=plan_chat_id,
+        message_id=plan_message_id,
+        text="План сохранён.\n\n"
+             f"{category}: {amount} ₽",
+    )
+
     return await show_next_plan_category(
-        update,
+        next_message,
         context,
     )
 
@@ -1812,13 +1843,13 @@ async def plan_amount_back(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Возвращает к текущей категории"""
+    """Возвращает к текущей категории."""
 
     query = update.callback_query
     await query.answer()
 
     return await show_next_plan_category(
-        update,
+        query.message,
         context,
     )
 
@@ -2061,7 +2092,9 @@ def main():
     ):
         print("=" * 60)
         print("ОШИБКА ОБРАБОТКИ UPDATE")
-        print(context.error)
+        print("UPDATE:", update)
+        print("ERROR:", repr(context.error))
+        traceback.print_exception(context.error)
         print("=" * 60)
 
     application.add_error_handler(error_handler)
