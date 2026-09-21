@@ -427,10 +427,8 @@ async def plan_type_selected(
 
     context.user_data["plan_index"] = 0
 
-    context.user_data["plan_message_id"] = query.message.message_id
-    context.user_data["plan_chat_id"] = query.message.chat_id
-
     return await show_next_plan_category(
+        query.message,
         context,
     )
 
@@ -484,6 +482,7 @@ async def plan_category_action(
         context.user_data["plan_index"] += 1
 
         return await show_next_plan_category(
+            query.message,
             context,
         )
 
@@ -491,6 +490,7 @@ async def plan_category_action(
         context.user_data["plan_index"] += 1
 
         return await show_next_plan_category(
+            query.message,
             context,
         )
 
@@ -1860,6 +1860,7 @@ async def plan_amount_back(
     await query.answer()
 
     return await show_next_plan_category(
+        query.message,
         context,
     )
 
