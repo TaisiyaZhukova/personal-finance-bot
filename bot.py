@@ -101,6 +101,9 @@ async def show_plans(
 ):
     """Показывает планы текущего месяца"""
 
+    query = update.callback_query
+    await query.answer()
+
     today = datetime.now(MOSCOW_TZ).date()
 
     income_categories = get_categories("Доход")
@@ -192,6 +195,8 @@ async def planning_action(
     action = query.data.split(":", 1)[1]
 
     if action == "back":
+        context.user_data.clear()
+
         await query.message.delete()
 
         await context.bot.send_message(
@@ -199,8 +204,6 @@ async def planning_action(
             text="Что ещё?",
             reply_markup=main_keyboard(),
         )
-
-        context.user_data.clear()
 
         return ConversationHandler.END
 
@@ -347,6 +350,13 @@ async def plan_type_selected(
     await query.answer()
 
     value = query.data.split(":", 1)[1]
+
+    print(
+        "PLAN TYPE CALLBACK:",
+        query.data,
+        "STATE:",
+        context.user_data,
+    )
 
     if value == "income":
         context.user_data["plan_operation_type"] = "Доход"
@@ -1778,6 +1788,8 @@ def main():
         # Передача Telegram Bot API токен
         .token(BOT_TOKEN)
 
+        .concurrent_updates(False)
+
         # Тайм-ауты обычных HTTP-запросов
         .connect_timeout(30)
         .read_timeout(30)
@@ -1801,6 +1813,10 @@ def main():
             MessageHandler(
                 filters.Regex("^💰 Доход$"),
                 start_income,
+            ),
+            MessageHandler(
+                filters.Regex("^📅 Планирование$"),
+                start_planning,
             ),
         ],
         # Что делать, когда бот находится в определенном состоянии
@@ -1857,26 +1873,8 @@ def main():
                     pattern=r"^rounding:(yes|no)$",
                 ),
             ],
-        },
 
-        # Если пользователь в течение разговора нажал "Отменить", операция заканчивается. Запасной путь
-        fallbacks=[
-            MessageHandler(
-                filters.Regex("^❌ Отменить$"),
-                cancel_operation,
-            ),
-        ],
-    )
-
-    planning_handler = ConversationHandler(
-        entry_points=[
-            MessageHandler(
-                filters.Regex("^📅 Планирование$"),
-                start_planning,
-            ),
-        ],
-
-        states={
+            # Планирование
             PLANNING_MENU: [
                 CallbackQueryHandler(
                     planning_action,
@@ -1947,16 +1945,13 @@ def main():
             ],
         },
 
+        # Если пользователь в течение разговора нажал "Отменить", операция заканчивается. Запасной путь
         fallbacks=[
             MessageHandler(
                 filters.Regex("^❌ Отменить$"),
                 cancel_operation,
             ),
         ],
-    )
-
-    application.add_handler(
-        planning_handler
     )
 
     # Отдельно, потому что /start - это ТГ-команда и для нее используется CommandHandler
@@ -2024,6 +2019,17 @@ def main():
             pattern="^cancel_delete:",
         )
     )
+
+    async def error_handler(
+        update: object,
+        context: ContextTypes.DEFAULT_TYPE,
+    ):
+        print(
+            "ОШИБКА ОБРАБОТКИ UPDATE:",
+            context.error,
+        )
+
+    application.add_error_handler(error_handler)
 
     # Если существует переменная RENDER, значит, приложение запущено через него
     if os.getenv("RENDER"):
