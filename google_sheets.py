@@ -286,7 +286,27 @@ def set_category_plan(
 
     return True
 
+def get_total_plan(month_date, operation_type):
+    """Получает общий план доходов или расходов за месяц"""
 
+    month_sheet = get_month_sheet(month_date)
+
+    if month_sheet is None:
+        return Decimal("0")
+
+    cell = "B6" if operation_type == "Доход" else "B15"
+
+    value = month_sheet.acell(cell).value
+
+    if not value:
+        return Decimal("0")
+
+    try:
+        return Decimal(
+            value.replace(" ", "").replace(",", ".")
+        )
+    except InvalidOperation:
+        return Decimal("0")
 
 def get_next_id():
     """Возвращает следующий свободный ID операции"""
