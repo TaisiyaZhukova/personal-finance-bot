@@ -25,7 +25,6 @@ from telegram.ext import (
     MessageHandler,         # Обработка обычных смс
     ContextTypes,           # Типы контекста, доступного обработчикам
     filters,                # Фильтры для сообщений
-    JobQueue,
 )
 
 """
@@ -42,7 +41,6 @@ from google_sheets import (
     get_current_balance,        # Получение текущего баланса
     get_category_plan,
     set_category_plan,
-    get_total_plan,
     get_category_plans,
 )
 
@@ -68,13 +66,16 @@ PLAN_VIEW_TYPE = 13
 PLAN_SETUP = 14
 PLAN_FORECAST = 15
 
-# Буквально создать функцию, которая получает update и возвращает True или False
+# Общие функции и клавиатуры
+
+
 def is_allowed(update: Update) -> bool:
-    """Проверяет, что ботом пользуется разрешённый пользователь"""
+    """Проверяет, что ботом пользуется разрешённый пользователь."""
 
     user = update.effective_user    # Получение пользователя, который зашел в бота и начал диалог
 
-    return user is not None and user.id == ALLOWED_USER_ID      # Проверка на существование пользователя и на совпадение ID
+    # Пользователь должен существовать и иметь разрешённый ID.
+    return user is not None and user.id == ALLOWED_USER_ID
 
 
 def main_keyboard():
@@ -90,6 +91,7 @@ def main_keyboard():
         resize_keyboard=True,
     )
 
+
 def operations_keyboard():
     """Создает меню операций."""
 
@@ -104,6 +106,7 @@ def operations_keyboard():
         resize_keyboard=True,
     )
 
+
 def analytics_keyboard():
     """Создает меню аналитики."""
 
@@ -117,20 +120,6 @@ def analytics_keyboard():
         resize_keyboard=True,
     )
 
-async def open_analytics(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Открывает раздел аналитики."""
-
-    if not is_allowed(update):
-        return
-
-    await update.message.reply_text(
-        "Аналитика\n\n"
-        "Что хочешь посмотреть?",
-        reply_markup=analytics_keyboard(),
-    )
 
 def capital_keyboard():
     """Создает меню раздела капитала."""
@@ -144,1341 +133,10 @@ def capital_keyboard():
         resize_keyboard=True,
     )
 
-async def open_capital(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Открывает раздел капитала."""
-
-    if not is_allowed(update):
-        return
-
-    await update.message.reply_text(
-        "🏦 Капитал\n\n"
-        "Раздел пока пуст.\n\n"
-        "Здесь позже появятся цели накоплений,\n"
-        "прогресс накоплений и история.",
-        reply_markup=capital_keyboard(),
-    )
-
-async def open_operations(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Открывает раздел операций."""
-
-    if not is_allowed(update):
-        return
-
-    await update.message.reply_text(
-        "Операции\n\n"
-        "Что хочешь добавить?",
-        reply_markup=operations_keyboard(),
-    )
-
-async def back_to_main(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает в главное меню."""
-
-    if not is_allowed(update):
-        return
-
-    await update.message.reply_text(
-        "Что хочешь сделать?",
-        reply_markup=main_keyboard(),
-    )
-
-def cancel_keyboard():
-    """Создание клавиатуры с кнопкой отмены"""
-
-    return ReplyKeyboardMarkup(
-        [["❌ Отменить"]],
-        resize_keyboard=True,
-    )
-
-def make_progress_bar(percent, length=20):
-    """Создает визуальную шкалу выполнения плана."""
-
-    filled = min(int(percent / 100 * length), length)
-    empty = length - filled
-
-    return "█" * filled + "░" * empty
-
-async def show_plan_progress(
-    message,
-    operation_type,
-):
-    """Показывает выполнение планов по выбранной группе."""
-
-    today = datetime.now(MOSCOW_TZ).date()
-
-    # Получаем все планы выбранной группы одним запросом
-    plans = get_category_plans(
-        today,
-        operation_type,
-    )
-
-    # Получаем все операции одним запросом
-    operations = get_all_operations()
-
-    # Здесь будем хранить фактические суммы по категориям
-    actuals = defaultdict(Decimal)
-
-    # Начало текущего месяца
-    month_start = today.replace(day=1)
-
-    # Проходим по всем операциям
-    for row in operations:
-        if len(row) < 6:
-            continue
-
-        operation_date = row[1]
-        row_operation_type = row[2]
-        category = row[3]
-        amount = row[4]
-
-        try:
-            operation_date = datetime.strptime(
-                operation_date,
-                "%d.%m.%Y",
-            ).date()
-
-            amount = Decimal(
-                str(amount).replace(",", ".").replace(" ", "")
-            )
-
-        except (ValueError, InvalidOperation):
-            continue
-
-        # Берем только операции текущего месяца
-        if not month_start <= operation_date <= today:
-            continue
-
-        # Берем только доходы или расходы выбранного типа
-        if row_operation_type != operation_type:
-            continue
-
-        actuals[category] += amount
-
-    # Формируем заголовок
-    emoji = "📈" if operation_type == "Доход" else "📉"
-
-    lines = [
-        f"{emoji} Планы {operation_type.lower()}",
-        f"Месяц: {today.strftime('%m.%Y')}",
-        "",
-    ]
-
-    total_plan = Decimal("0")
-    total_actual = Decimal("0")
-
-    # Показываем только категории, у которых есть план
-    for category, plan in plans.items():
-
-        plan = Decimal(str(plan))
-
-        if plan <= 0:
-            continue
-
-        actual = actuals[category]
-
-        percent = actual / plan * Decimal("100")
-
-        bar = make_progress_bar(float(percent))
-
-        lines.extend([
-            f"{category}",
-            f"{bar} {percent:.0f}%",
-            f"{actual} / {plan} ₽",
-            "",
-        ])
-
-        total_plan += plan
-        total_actual += actual
-
-    # Если ни одного плана нет
-    if total_plan == 0:
-        lines.extend([
-            "Планов пока нет.",
-            "",
-            "Настрой план хотя бы для одной категории.",
-        ])
-
-    else:
-        total_percent = (
-                total_actual / total_plan * Decimal("100")
-        )
-
-        total_bar = make_progress_bar(
-            float(total_percent),
-            length=20,
-        )
-
-        lines.extend([
-            "",
-            "━━━━━━━━━━━━━━━━━━━━",
-            "ИТОГО",
-            "",
-            f"{total_bar} {total_percent:.0f}%",
-            f"{total_actual} / {total_plan} ₽",
-        ])
-
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Доходы",
-                    callback_data="plan_view_type:income",
-                ),
-                InlineKeyboardButton(
-                    "Расходы",
-                    callback_data="plan_view_type:expense",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    "Назад",
-                    callback_data="plan_view:back",
-                )
-            ],
-        ]
-    )
-
-    await message.edit_text(
-        "\n".join(lines),
-        reply_markup=keyboard,
-    )
-
-def get_expense_plan_warnings(
-    operation_date,
-    new_expenses,
-):
-    """Проверяет планы расходов после добавления новых расходов."""
-
-    plans = get_category_plans(
-        operation_date,
-        "Расход",
-    )
-
-    if not plans or not new_expenses:
-        return []
-
-    operations = get_all_operations()
-
-    month_start = operation_date.replace(day=1)
-
-    actuals = defaultdict(Decimal)
-
-    # Считаем расходы по категориям за текущий месяц
-    for row in operations:
-        if len(row) < 6:
-            continue
-
-        row_date = row[1]
-        operation_type = row[2]
-        category = row[3]
-        amount = row[4]
-
-        try:
-            row_date = datetime.strptime(
-                row_date,
-                "%d.%m.%Y",
-            ).date()
-
-            amount = Decimal(
-                str(amount).replace(",", ".").replace(" ", "")
-            )
-
-        except (ValueError, InvalidOperation):
-            continue
-
-        if not month_start <= row_date <= operation_date:
-            continue
-
-        if operation_type != "Расход":
-            continue
-
-        actuals[category] += amount
-
-    warnings = []
-
-    # Проверяем только те категории,
-    # по которым только что был добавлен расход
-    for category, new_amount in new_expenses.items():
-
-        plan_value = plans.get(category)
-
-        if plan_value is None:
-            continue
-
-        try:
-            plan = Decimal(
-                str(plan_value).replace(",", ".").replace(" ", "")
-            )
-        except InvalidOperation:
-            continue
-
-        if plan <= 0:
-            continue
-
-        current_actual = actuals[category]
-
-        # Расходы до текущей операции
-        previous_actual = current_actual - new_amount
-
-        current_percent = (
-            current_actual / plan * Decimal("100")
-        )
-
-        previous_percent = (
-            previous_actual / plan * Decimal("100")
-        )
-
-        # После 100% предупреждаем каждый раз
-        if current_actual > plan:
-            bar = make_progress_bar(
-                100,
-            )
-
-            warnings.append(
-                "🚨 План превышен\n\n"
-                f"{category}\n"
-                f"{bar} {current_percent:.0f}%\n"
-                f"{format_money(current_actual)} / "
-                f"{format_money(plan)} ₽\n\n"
-                f"Превышение: "
-                f"{format_money(current_actual - plan)} ₽"
-            )
-
-        # 100% — только в момент достижения
-        elif (
-            current_actual >= plan
-            and previous_actual < plan
-        ):
-            bar = make_progress_bar(100)
-
-            warnings.append(
-                "🔴 План исчерпан\n\n"
-                f"{category}\n"
-                f"{bar} 100%\n"
-                f"{format_money(current_actual)} / "
-                f"{format_money(plan)} ₽"
-            )
-
-        # 90% — только при переходе через порог
-        elif (
-            current_percent >= Decimal("90")
-            and previous_percent < Decimal("90")
-        ):
-            bar = make_progress_bar(
-                float(current_percent),
-            )
-
-            warnings.append(
-                "⚠️ Ты близко к лимиту\n\n"
-                f"{category}\n"
-                f"{bar} {current_percent:.0f}%\n"
-                f"{format_money(current_actual)} / "
-                f"{format_money(plan)} ₽\n\n"
-                f"Осталось: "
-                f"{format_money(plan - current_actual)} ₽"
-            )
-
-        # 70% — только при переходе через порог
-        elif (
-            current_percent >= Decimal("70")
-            and previous_percent < Decimal("70")
-        ):
-            bar = make_progress_bar(
-                float(current_percent),
-            )
-
-            warnings.append(
-                "⚠️ План расходов достиг 70%\n\n"
-                f"{category}\n"
-                f"{bar} {current_percent:.0f}%\n"
-                f"{format_money(current_actual)} / "
-                f"{format_money(plan)} ₽\n\n"
-                f"Осталось: "
-                f"{format_money(plan - current_actual)} ₽"
-            )
-
-    return warnings
-
-async def plan_setup_action(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Обрабатывает выбор способа настройки планов."""
-
-    query = update.callback_query
-    await query.answer()
-
-    value = query.data.split(":", 1)[1]
-
-    if value == "all":
-        await query.message.edit_text(
-            "Какие планы настроить?",
-            reply_markup=InlineKeyboardMarkup(
-                [
-                    [
-                        InlineKeyboardButton(
-                            "Доходы",
-                            callback_data="plan_type:income",
-                        ),
-                        InlineKeyboardButton(
-                            "Расходы",
-                            callback_data="plan_type:expense",
-                        ),
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            "Назад",
-                            callback_data="plan_setup:back",
-                        )
-                    ],
-                ]
-            ),
-        )
-
-        return PLAN_TYPE
-
-    if value == "one":
-        await query.message.edit_text(
-            "План какой группы изменить?",
-            reply_markup=InlineKeyboardMarkup(
-                [
-                    [
-                        InlineKeyboardButton(
-                            "Доходы",
-                            callback_data="edit_plan_type:income",
-                        ),
-                        InlineKeyboardButton(
-                            "Расходы",
-                            callback_data="edit_plan_type:expense",
-                        ),
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            "Назад",
-                            callback_data="plan_setup:back",
-                        )
-                    ],
-                ]
-            ),
-        )
-
-        return EDIT_PLAN_TYPE
-
-    if value == "back":
-        await query.message.edit_text(
-            "Планирование\n\n"
-            "Что хочешь сделать?",
-            reply_markup=planning_keyboard(),
-        )
-
-        return PLANNING_MENU
-
-async def plan_setup_back(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает в меню настройки планов."""
-
-    query = update.callback_query
-    await query.answer()
-
-    await query.message.edit_text(
-        "Настройка планов\n\n"
-        "Что хочешь сделать?",
-        reply_markup=InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        "Настроить все планы",
-                        callback_data="plan_setup:all",
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "Настроить один план",
-                        callback_data="plan_setup:one",
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "Назад",
-                        callback_data="plan_setup:back",
-                    )
-                ],
-            ]
-        ),
-    )
-
-    return PLAN_SETUP
-
-def format_money(amount):
-    """Форматирует денежную сумму для отображения."""
-
-    return f"{amount:,.2f}".replace(",", " ").replace(".", ",")
-
-async def start_planning(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Открывает раздел планирования"""
-
-    if not is_allowed(update):
-        return ConversationHandler.END
-
-    context.user_data.clear()
-
-    await update.message.reply_text(
-        "Планирование\n\n"
-        "Что хочешь сделать?",
-        reply_markup=planning_keyboard(),
-    )
-
-    await update.message.reply_text(
-        "Можешь отменить планирование в любой момент.",
-        reply_markup=cancel_keyboard(),
-    )
-
-    return PLANNING_MENU
-
-async def cancel_conversation(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Завершает текущий сценарий и возвращает главное меню."""
-
-    context.user_data.clear()
-
-    await update.message.reply_text(
-        "Действие отменено.\n\n"
-        "Что ещё?",
-        reply_markup=main_keyboard(),
-    )
-
-    return ConversationHandler.END
-
-async def show_expense_forecast(message):
-    """Показывает прогноз расходов до конца месяца."""
-
-    today = datetime.now(MOSCOW_TZ).date()
-    month_start = today.replace(day=1)
-
-    months = [
-        "Январь",
-        "Февраль",
-        "Март",
-        "Апрель",
-        "Май",
-        "Июнь",
-        "Июль",
-        "Август",
-        "Сентябрь",
-        "Октябрь",
-        "Ноябрь",
-        "Декабрь",
-    ]
-
-    month_name = months[today.month - 1]
-
-    operations = get_all_operations()
-
-    total_expenses = Decimal("0")
-
-    for row in operations:
-        if len(row) < 6:
-            continue
-
-        operation_date = row[1]
-        operation_type = row[2]
-        amount = row[4]
-
-        try:
-            operation_date = datetime.strptime(
-                operation_date,
-                "%d.%m.%Y",
-            ).date()
-
-            amount = Decimal(
-                str(amount).replace(",", ".").replace(" ", "")
-            )
-
-        except (ValueError, InvalidOperation):
-            continue
-
-        if not month_start <= operation_date <= today:
-            continue
-
-        if operation_type != "Расход":
-            continue
-
-        total_expenses += amount
-
-    days_passed = (today - month_start).days + 1
-
-    next_month = (
-        today.replace(day=28) + timedelta(days=4)
-    ).replace(day=1)
-
-    last_day = next_month - timedelta(days=1)
-
-    days_in_month = last_day.day
-    days_left = days_in_month - days_passed
-
-    average_per_day = (
-        total_expenses / Decimal(days_passed)
-    )
-
-    forecast_remaining = (
-        average_per_day * Decimal(days_left)
-    )
-
-    expected_month_expenses = (
-        total_expenses + forecast_remaining
-    )
-
-    text = (
-        "📊 Прогноз расходов\n\n"
-        f"{month_name} {today.year}\n\n"
-        "К концу месяца\n"
-        f"≈ {format_money(expected_month_expenses)} ₽\n\n"
-        f"Уже потрачено: {format_money(total_expenses)} ₽\n"
-        f"Осталось по прогнозу: {format_money(forecast_remaining)} ₽\n\n"
-        f"Средний расход: {format_money(average_per_day)} ₽ в день\n"
-        f"{days_passed} день прошло · {days_left} дней осталось"
-    )
-
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Назад",
-                    callback_data="plan_forecast:back",
-                )
-            ]
-        ]
-    )
-
-    await message.edit_text(
-        text,
-        reply_markup=keyboard,
-    )
-
-async def planning_action(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Обрабатывает выбор действия в разделе планирования"""
-
-    query = update.callback_query
-    await query.answer()
-
-    action = query.data.split(":", 1)[1]
-
-    if action == "back":
-        context.user_data.clear()
-
-        await query.message.delete()
-
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            text="Что ещё?",
-            reply_markup=main_keyboard(),
-        )
-
-        return ConversationHandler.END
-
-    if action == "view":
-        keyboard = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        "Доходы",
-                        callback_data="plan_view_type:income",
-                    ),
-                    InlineKeyboardButton(
-                        "Расходы",
-                        callback_data="plan_view_type:expense",
-                    ),
-                ],
-                [
-                    InlineKeyboardButton(
-                        "Назад",
-                        callback_data="plan_view:back",
-                    )
-                ],
-            ]
-        )
-
-        await query.message.edit_text(
-            "Что хочешь посмотреть?",
-            reply_markup=keyboard,
-        )
-
-        return PLAN_VIEW_TYPE
-
-
-    elif action == "setup":
-
-        await query.message.edit_text(
-
-            "Настройка планов\n\n"
-
-            "Что хочешь сделать?",
-
-            reply_markup=InlineKeyboardMarkup(
-
-                [
-
-                    [
-
-                        InlineKeyboardButton(
-
-                            "Настроить все планы",
-
-                            callback_data="plan_setup:all",
-
-                        )
-
-                    ],
-
-                    [
-
-                        InlineKeyboardButton(
-
-                            "Настроить один план",
-
-                            callback_data="plan_setup:one",
-
-                        )
-
-                    ],
-
-                    [
-
-                        InlineKeyboardButton(
-
-                            "Назад",
-
-                            callback_data="plan_setup:back",
-
-                        )
-
-                    ],
-
-                ]
-
-            ),
-
-        )
-
-        return PLAN_SETUP
-
-
-    elif action == "forecast":
-
-        await show_expense_forecast(query.message)
-
-        return PLAN_FORECAST
-
-    return PLANNING_MENU
-
-async def plan_forecast_back(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает в меню планирования."""
-
-    query = update.callback_query
-    await query.answer()
-
-    await query.message.edit_text(
-        "Планирование\n\n"
-        "Что хочешь сделать?",
-        reply_markup=planning_keyboard(),
-    )
-
-    return PLANNING_MENU
-
-async def plan_view_type_selected(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Обрабатывает выбор группы для просмотра планов."""
-
-    query = update.callback_query
-    await query.answer()
-
-    value = query.data.split(":", 1)[1]
-
-    if value == "income":
-        operation_type = "Доход"
-    else:
-        operation_type = "Расход"
-
-    return await show_plan_progress(
-        query.message,
-        operation_type,
-    )
-
-async def plan_view_back(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает в меню планирования."""
-
-    query = update.callback_query
-    await query.answer()
-
-    await query.message.edit_text(
-        "Планирование\n\n"
-        "Что хочешь сделать?",
-        reply_markup=planning_keyboard(),
-    )
-
-    return PLANNING_MENU
-
-async def show_next_plan_category(
-    message,
-    context: ContextTypes.DEFAULT_TYPE,
-    send_new=False,
-    prefix_text=None,
-):
-    """Показывает текущую категорию для настройки плана."""
-
-    operation_type = context.user_data["plan_operation_type"]
-    index = context.user_data["plan_index"]
-
-    categories = get_categories(operation_type)
-
-    # Если категории закончились
-    if index >= len(categories):
-        text = (
-            "Настройка планов закончена.\n\n"
-            "Что хочешь сделать?"
-        )
-
-        if prefix_text:
-            text = f"{prefix_text}\n\n{text}"
-
-        if send_new:
-            await message.reply_text(
-                text,
-                reply_markup=planning_keyboard(),
-            )
-        else:
-            await message.edit_text(
-                text,
-                reply_markup=planning_keyboard(),
-            )
-
-        return PLANNING_MENU
-
-    category = categories[index]
-    today = datetime.now(MOSCOW_TZ).date()
-    current_plan = get_category_plan(
-        today,
-        operation_type,
-        category,
-    )
-
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Настроить план",
-                    callback_data="plan_category:edit",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "Без плана",
-                    callback_data="plan_category:none",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "Настроить следующую",
-                    callback_data="plan_category:next",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "Закончить настройку",
-                    callback_data="plan_category:finish",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "Назад",
-                    callback_data="plan_category:back",
-                )
-            ],
-        ]
-    )
-
-    text = (
-        f"{operation_type}\n\n"
-        f"Категория: {category}\n"
-        f"Текущий план: {current_plan} ₽\n\n"
-        "Что сделать?"
-    )
-
-    # Если нужно отправить новое сообщение
-    if send_new:
-        if prefix_text:
-            text = f"{prefix_text}\n\n{text}"
-
-        await message.reply_text(
-            text,
-            reply_markup=keyboard,
-        )
-
-    # Обычный режим: изменяем существующее сообщение
-    else:
-        await message.edit_text(
-            text,
-            reply_markup=keyboard,
-        )
-
-    return PLAN_CATEGORY_ACTION
-
-async def plan_type_selected(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Обрабатывает выбор группы планов"""
-
-    query = update.callback_query
-    await query.answer()
-
-    value = query.data.split(":", 1)[1]
-
-    if value == "income":
-        context.user_data["plan_operation_type"] = "Доход"
-    else:
-        context.user_data["plan_operation_type"] = "Расход"
-
-    context.user_data["plan_index"] = 0
-
-    return await show_next_plan_category(
-        query.message,
-        context,
-    )
-
-async def plan_category_action(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Обрабатывает действие с текущей категорией"""
-
-    query = update.callback_query
-    await query.answer()
-
-    action = query.data.split(":", 1)[1]
-
-    if action == "edit":
-        category = get_categories(
-            context.user_data["plan_operation_type"]
-        )[context.user_data["plan_index"]]
-
-        await query.message.reply_text(
-            f"Введи сумму плана для категории «{category}».\n\n"
-            "Например: 5000 или 5000,50.",
-            reply_markup=cancel_keyboard(),
-        )
-
-        return PLAN_AMOUNT
-
-    if action == "none":
-        operation_type = context.user_data["plan_operation_type"]
-        index = context.user_data["plan_index"]
-        category = get_categories(operation_type)[index]
-
-        today = datetime.now(MOSCOW_TZ).date()
-
-        success = set_category_plan(
-            today,
-            operation_type,
-            category,
-            Decimal("0"),
-        )
-
-        if not success:
-            await query.message.edit_text(
-                "Не удалось записать план.\n"
-                "Проверь, что лист текущего месяца существует.",
-                reply_markup=planning_keyboard(),
-            )
-
-            return PLANNING_MENU
-
-        context.user_data["plan_index"] += 1
-
-        return await show_next_plan_category(
-            query.message,
-            context,
-        )
-
-    if action == "next":
-        context.user_data["plan_index"] += 1
-
-        return await show_next_plan_category(
-            query.message,
-            context,
-        )
-
-    if action == "finish":
-        await query.message.edit_text(
-            "Настройка планов завершена.\n\n"
-            "Что хочешь сделать?",
-            reply_markup=planning_keyboard(),
-        )
-
-        return PLANNING_MENU
-
-    if action == "back":
-        keyboard = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        "Доходы",
-                        callback_data="plan_type:income",
-                    ),
-                    InlineKeyboardButton(
-                        "Расходы",
-                        callback_data="plan_type:expense",
-                    ),
-                ],
-                [
-                    InlineKeyboardButton(
-                        "Назад",
-                        callback_data="plan_setup:back",
-                    )
-                ],
-            ]
-        )
-
-        await query.message.edit_text(
-            "Какие планы настроить?",
-            reply_markup=keyboard,
-        )
-
-        return PLAN_TYPE
-
-    return PLAN_CATEGORY_ACTION
-
-async def plan_amount_entered(update, context):
-    text = update.message.text.strip()
-
-    if text == "❌ Отменить":
-        context.user_data.clear()
-
-        await update.message.reply_text(
-            "Настройка планов отменена.",
-            reply_markup=main_keyboard(),
-        )
-
-        return ConversationHandler.END
-
-    text = text.replace(" ", "").replace(",", ".")
-
-    try:
-        amount = Decimal(text)
-    except InvalidOperation:
-        await update.message.reply_text(
-            "Не получилось распознать сумму.\n"
-            "Напиши, например: 5000 или 5000,50."
-        )
-        return PLAN_AMOUNT
-
-    if amount <= 0:
-        await update.message.reply_text(
-            "План должен быть больше нуля.\n"
-            "Для нулевого плана используй «Без плана»."
-        )
-        return PLAN_AMOUNT
-
-    operation_type = context.user_data["plan_operation_type"]
-    index = context.user_data["plan_index"]
-    category = get_categories(operation_type)[index]
-    today = datetime.now(MOSCOW_TZ).date()
-
-    success = set_category_plan(
-        today,
-        operation_type,
-        category,
-        amount,
-    )
-
-    if not success:
-        await update.message.reply_text(
-            "Не удалось сохранить план.\n"
-            "Проверь, что лист текущего месяца существует."
-        )
-        return PLAN_AMOUNT
-
-    # Переходим к следующей категории
-    context.user_data["plan_index"] += 1
-
-    # Показываем следующую категорию новым сообщением
-    return await show_next_plan_category(
-        update.message,
-        context,
-        send_new=True,
-        prefix_text=(
-            f"План категории «{category}» сохранён: {amount} ₽"
-        ),
-    )
-
-async def edit_plan_type_selected(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Показывает категории для изменения одного плана"""
-
-    query = update.callback_query
-    await query.answer()
-
-    value = query.data.split(":", 1)[1]
-
-    if value == "income":
-        operation_type = "Доход"
-    else:
-        operation_type = "Расход"
-
-    context.user_data["edit_plan_operation_type"] = operation_type
-
-    categories = get_categories(operation_type)
-    buttons = []
-
-    row = []
-
-    for category in categories:
-        row.append(
-            InlineKeyboardButton(
-                category,
-                callback_data=f"edit_category:{category}",
-            )
-        )
-
-        if len(row) == 2:
-            buttons.append(row)
-            row = []
-
-    if row:
-        buttons.append(row)
-
-    buttons.append(
-        [
-            InlineKeyboardButton(
-                "Назад",
-                callback_data="edit_plan:back",
-            )
-        ]
-    )
-
-    await query.message.edit_text(
-        "Выбери категорию:",
-        reply_markup=InlineKeyboardMarkup(buttons),
-    )
-
-    return EDIT_PLAN_CATEGORY
-
-async def edit_plan_category_selected(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Выбирает категорию для изменения плана"""
-
-    query = update.callback_query
-    await query.answer()
-
-    category = query.data.split(":", 1)[1]
-
-    context.user_data["edit_plan_category"] = category
-
-    operation_type = context.user_data["edit_plan_operation_type"]
-    today = datetime.now(MOSCOW_TZ).date()
-
-    current_plan = get_category_plan(
-        today,
-        operation_type,
-        category,
-    )
-
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Назад",
-                    callback_data="edit_plan_amount:back",
-                )
-            ]
-        ]
-    )
-
-    await query.message.edit_text(
-        f"{operation_type}\n\n"
-        f"Категория: {category}\n"
-        f"Текущий план: {current_plan} ₽\n\n"
-        "Введи новый план:",
-        reply_markup=keyboard,
-    )
-
-    return EDIT_PLAN_AMOUNT
-
-async def edit_plan_back(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает к выбору группы планов"""
-
-    query = update.callback_query
-    await query.answer()
-
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Доходы",
-                    callback_data="edit_plan_type:income",
-                ),
-                InlineKeyboardButton(
-                    "Расходы",
-                    callback_data="edit_plan_type:expense",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    "Назад",
-                    callback_data="plan_setup:back",
-                )
-            ],
-        ]
-    )
-
-    await query.message.edit_text(
-        "План какой группы изменить?",
-        reply_markup=keyboard,
-    )
-
-    return EDIT_PLAN_TYPE
-
-async def edit_plan_amount_entered(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Сохраняет новый план одной категории"""
-
-    text = update.message.text.strip()
-
-    if text == "❌ Отменить":
-        await update.message.reply_text(
-            "Изменение отменено.",
-            reply_markup=planning_keyboard(),
-        )
-
-        context.user_data.clear()
-
-        return PLANNING_MENU
-
-    text = text.replace(" ", "").replace(",", ".")
-
-    try:
-        amount = Decimal(text)
-    except InvalidOperation:
-        await update.message.reply_text(
-            "Не получилось распознать сумму.\n"
-            "Напиши, например: 5000 или 5000,50."
-        )
-
-        return EDIT_PLAN_AMOUNT
-
-    if amount < 0:
-        await update.message.reply_text(
-            "Сумма не может быть отрицательной."
-        )
-
-        return EDIT_PLAN_AMOUNT
-
-    operation_type = context.user_data["edit_plan_operation_type"]
-    category = context.user_data["edit_plan_category"]
-
-    today = datetime.now(MOSCOW_TZ).date()
-
-    success = set_category_plan(
-        today,
-        operation_type,
-        category,
-        amount,
-    )
-
-    if not success:
-        await update.message.reply_text(
-            "Не удалось изменить план.\n"
-            "Проверь, что лист текущего месяца существует."
-        )
-
-        return EDIT_PLAN_AMOUNT
-
-    await update.message.reply_text(
-        f"План категории «{category}» изменён: {amount} ₽.",
-        reply_markup=planning_keyboard(),
-    )
-
-    context.user_data.clear()
-
-    return PLANNING_MENU
-
-async def edit_plan_amount_back(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает к выбору категории"""
-
-    query = update.callback_query
-    await query.answer()
-
-    operation_type = context.user_data["edit_plan_operation_type"]
-
-    categories = get_categories(operation_type)
-
-    buttons = []
-
-    for category in categories:
-        buttons.append(
-            [
-                InlineKeyboardButton(
-                    category,
-                    callback_data=f"edit_category:{category}",
-                )
-            ]
-        )
-
-    buttons.append(
-        [
-            InlineKeyboardButton(
-                "Назад",
-                callback_data="edit_plan:back",
-            )
-        ]
-    )
-
-    await query.message.edit_text(
-        "Выбери категорию:",
-        reply_markup=InlineKeyboardMarkup(buttons),
-    )
-
-    return EDIT_PLAN_CATEGORY
 
 def planning_keyboard():
+    """Создаёт меню планирования."""
+
     keyboard = [
         [
             InlineKeyboardButton(
@@ -1508,7 +166,34 @@ def planning_keyboard():
 
     return InlineKeyboardMarkup(keyboard)
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):    # async означает, что функция асинхронная
+
+def cancel_keyboard():
+    """Создаёт клавиатуру с кнопкой отмены."""
+
+    return ReplyKeyboardMarkup(
+        [["❌ Отменить"]],
+        resize_keyboard=True,
+    )
+
+
+def format_money(amount):
+    """Форматирует денежную сумму для отображения."""
+
+    return f"{amount:,.2f}".replace(",", " ").replace(".", ",")
+
+
+def make_progress_bar(percent, length=20):
+    """Создает визуальную шкалу выполнения плана."""
+
+    filled = min(int(percent / 100 * length), length)
+    empty = length - filled
+
+    return "█" * filled + "░" * empty
+
+# Запуск и разделы главного меню
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Запускает бота и показывает главное меню"""
 
     # Защита бота, если пользователь не разрешен
@@ -1521,12 +206,79 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):    # async 
     # Очистка временных данных предыдущего диалога
     context.user_data.clear()
 
-    # Дожидаемся завершения этой операции, но не блокируем всю асинхронную систему + прикрепляем главное меню
+    # Показываем главное меню.
     await update.message.reply_text(
         "Это твои финансы\n\n"
         "Что хочешь сделать?",
         reply_markup=main_keyboard(),
     )
+
+
+async def open_operations(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Открывает раздел операций."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "Операции\n\n"
+        "Что хочешь добавить?",
+        reply_markup=operations_keyboard(),
+    )
+
+
+async def open_analytics(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Открывает раздел аналитики."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "Аналитика\n\n"
+        "Что хочешь посмотреть?",
+        reply_markup=analytics_keyboard(),
+    )
+
+
+async def open_capital(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Открывает раздел капитала."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "🏦 Капитал\n\n"
+        "Раздел пока пуст.\n\n"
+        "Здесь позже появятся цели накоплений,\n"
+        "прогресс накоплений и история.",
+        reply_markup=capital_keyboard(),
+    )
+
+
+async def back_to_main(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает в главное меню."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "Что хочешь сделать?",
+        reply_markup=main_keyboard(),
+    )
+
+# Операции
 
 
 async def start_expense(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1615,6 +367,7 @@ async def show_categories(update, context):
 
     # Передаем состояние CATEGORY
     return CATEGORY
+
 
 async def category_selected(
     update: Update,
@@ -1862,11 +615,12 @@ async def comment_entered(
 
     return await show_confirmation(update, context)
 
+
 async def show_confirmation(
         update: Update,
         context: ContextTypes.DEFAULT_TYPE,
 ) -> int:
-    """Показывает пользователю данные операции перед сохранением"""
+    """Показывает пользователю данные операции перед сохранением."""
 
     # Получение данных из context.user_data
     operation_type = context.user_data["operation_type"]
@@ -1955,11 +709,12 @@ async def show_confirmation(
 
     return CONFIRM
 
+
 async def rounding_callback(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Обрабатывает выбор пользователя округления покупки"""
+    """Обрабатывает выбор пользователя при округлении покупки."""
 
     query = update.callback_query
     await query.answer()
@@ -1993,11 +748,12 @@ async def rounding_callback(
 
     return await show_confirmation(update, context)
 
+
 async def confirmation(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Обрабатывает подтверждение операции (кнопки "Сохранить", "Изменить", "Отменить")"""
+    """Обрабатывает подтверждение операции."""
 
     query = update.callback_query
     await query.answer()
@@ -2023,7 +779,7 @@ async def confirmation(
         # Убираем старое округление. Для повторной операции оно будет рассчитано заново
         context.user_data.pop("rounding_amount", None)
 
-        # Возращаем пользователя к выбору категории
+        # Возвращаем пользователя к выбору категории
         return await show_categories(update, context)
 
     # Для сохранения операции переходим в google_sheets.py и передаем компоненты
@@ -2130,11 +886,168 @@ async def confirmation(
     return ConversationHandler.END
 
 
+def get_expense_plan_warnings(
+    operation_date,
+    new_expenses,
+):
+    """Проверяет планы расходов после добавления новых расходов."""
+
+    plans = get_category_plans(
+        operation_date,
+        "Расход",
+    )
+
+    if not plans or not new_expenses:
+        return []
+
+    operations = get_all_operations()
+
+    month_start = operation_date.replace(day=1)
+
+    actuals = defaultdict(Decimal)
+
+    # Считаем расходы по категориям за текущий месяц
+    for row in operations:
+        if len(row) < 6:
+            continue
+
+        row_date = row[1]
+        operation_type = row[2]
+        category = row[3]
+        amount = row[4]
+
+        try:
+            row_date = datetime.strptime(
+                row_date,
+                "%d.%m.%Y",
+            ).date()
+
+            amount = Decimal(
+                str(amount).replace(",", ".").replace(" ", "")
+            )
+
+        except (ValueError, InvalidOperation):
+            continue
+
+        if not month_start <= row_date <= operation_date:
+            continue
+
+        if operation_type != "Расход":
+            continue
+
+        actuals[category] += amount
+
+    warnings = []
+
+    # Проверяем только те категории,
+    # по которым только что был добавлен расход
+    for category, new_amount in new_expenses.items():
+
+        plan_value = plans.get(category)
+
+        if plan_value is None:
+            continue
+
+        try:
+            plan = Decimal(
+                str(plan_value).replace(",", ".").replace(" ", "")
+            )
+        except InvalidOperation:
+            continue
+
+        if plan <= 0:
+            continue
+
+        current_actual = actuals[category]
+
+        # Расходы до текущей операции
+        previous_actual = current_actual - new_amount
+
+        current_percent = (
+            current_actual / plan * Decimal("100")
+        )
+
+        previous_percent = (
+            previous_actual / plan * Decimal("100")
+        )
+
+        # После 100% предупреждаем каждый раз
+        if current_actual > plan:
+            bar = make_progress_bar(
+                100,
+            )
+
+            warnings.append(
+                "🚨 План превышен\n\n"
+                f"{category}\n"
+                f"{bar} {current_percent:.0f}%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽\n\n"
+                f"Превышение: "
+                f"{format_money(current_actual - plan)} ₽"
+            )
+
+        # 100% — только в момент достижения
+        elif (
+            current_actual >= plan
+            and previous_actual < plan
+        ):
+            bar = make_progress_bar(100)
+
+            warnings.append(
+                "🔴 План исчерпан\n\n"
+                f"{category}\n"
+                f"{bar} 100%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽"
+            )
+
+        # 90% — только при переходе через порог
+        elif (
+            current_percent >= Decimal("90")
+            and previous_percent < Decimal("90")
+        ):
+            bar = make_progress_bar(
+                float(current_percent),
+            )
+
+            warnings.append(
+                "⚠️ Ты близко к лимиту\n\n"
+                f"{category}\n"
+                f"{bar} {current_percent:.0f}%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽\n\n"
+                f"Осталось: "
+                f"{format_money(plan - current_actual)} ₽"
+            )
+
+        # 70% — только при переходе через порог
+        elif (
+            current_percent >= Decimal("70")
+            and previous_percent < Decimal("70")
+        ):
+            bar = make_progress_bar(
+                float(current_percent),
+            )
+
+            warnings.append(
+                "⚠️ План расходов достиг 70%\n\n"
+                f"{category}\n"
+                f"{bar} {current_percent:.0f}%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽\n\n"
+                f"Осталось: "
+                f"{format_money(plan - current_actual)} ₽"
+            )
+
+    return warnings
+
+
 async def cancel_operation(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Отменяет текущую незавершенную операцию"""
+    """Отменяет текущую незавершённую операцию."""
 
     # Удаление всех временных данных диалога
     context.user_data.clear()
@@ -2202,232 +1115,135 @@ async def recent_operations(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=keyboard,
         )
 
-def get_weekly_data(
-    start_date,
-    end_date,
-):
-    """Считает доходы, расходы и категории за период."""
 
-    operations = get_all_operations()
-
-    total_income = Decimal("0")
-    total_expenses = Decimal("0")
-    categories = defaultdict(Decimal)
-
-    for row in operations:
-        if len(row) < 6:
-            continue
-
-        operation_type = row[2]
-        category = row[3]
-        amount = row[4]
-
-        try:
-            operation_date = datetime.strptime(
-                row[1],
-                "%d.%m.%Y",
-            ).date()
-
-            amount = Decimal(
-                str(amount).replace(",", ".").replace(" ", "")
-            )
-
-        except (ValueError, InvalidOperation):
-            continue
-
-        if not start_date <= operation_date <= end_date:
-            continue
-
-        if operation_type == "Доход":
-            total_income += amount
-
-        elif operation_type == "Расход":
-            total_expenses += amount
-            categories[category] += amount
-
-    return total_income, total_expenses, categories
-
-def format_weekly_change(
-    current,
-    previous,
-):
-    """Показывает изменение показателя относительно прошлой недели."""
-
-    difference = current - previous
-
-    if difference > 0:
-        return f"↑ {format_money(difference)} ₽"
-
-    if difference < 0:
-        return f"↓ {format_money(abs(difference))} ₽"
-
-    return "→ без изменений"
-
-def format_week_range(
-    start_date,
-    end_date,
-):
-    """Форматирует диапазон дат недели."""
-
-    months = [
-        "января",
-        "февраля",
-        "марта",
-        "апреля",
-        "мая",
-        "июня",
-        "июля",
-        "августа",
-        "сентября",
-        "октября",
-        "ноября",
-        "декабря",
-    ]
-
-    if (
-        start_date.month == end_date.month
-        and start_date.year == end_date.year
-    ):
-        return (
-            f"{start_date.day}–"
-            f"{end_date.day} "
-            f"{months[start_date.month - 1]}"
-        )
-
-    if start_date.year == end_date.year:
-        return (
-            f"{start_date.day} "
-            f"{months[start_date.month - 1]}–"
-            f"{end_date.day} "
-            f"{months[end_date.month - 1]}"
-        )
-
-    return (
-        f"{start_date.day} "
-        f"{months[start_date.month - 1]} "
-        f"{start_date.year}–"
-        f"{end_date.day} "
-        f"{months[end_date.month - 1]} "
-        f"{end_date.year}"
-    )
-
-def build_weekly_report():
-    """Формирует еженедельный финансовый отчет."""
-
-    today = datetime.now(MOSCOW_TZ).date()
-
-    # Текущая неделя: понедельник–воскресенье
-    current_week_start = (
-        today - timedelta(days=today.weekday())
-    )
-    current_week_end = current_week_start + timedelta(days=6)
-
-    # Предыдущая неделя
-    previous_week_start = current_week_start - timedelta(days=7)
-    previous_week_end = current_week_start - timedelta(days=1)
-
-    (
-        current_income,
-        current_expenses,
-        current_categories,
-    ) = get_weekly_data(
-        current_week_start,
-        current_week_end,
-    )
-
-    (
-        previous_income,
-        previous_expenses,
-        _,
-    ) = get_weekly_data(
-        previous_week_start,
-        previous_week_end,
-    )
-
-    # Итог недели
-    weekly_result = current_income - current_expenses
-
-    income_change = format_weekly_change(
-        current_income,
-        previous_income,
-    )
-
-    expense_change = format_weekly_change(
-        current_expenses,
-        previous_expenses,
-    )
-
-    date_range = format_week_range(
-        current_week_start,
-        current_week_end,
-    )
-
-    lines = [
-        "📅 Итоги недели",
-        date_range,
-        "────────────────",
-        "",
-        "📌 Итог недели",
-        f"{'+' if weekly_result >= 0 else ''}"
-        f"{format_money(weekly_result)} ₽",
-        "────────────────",
-        "",
-        "💰 Доходы",
-        f"{format_money(current_income)} ₽ "
-        f"{income_change}",
-        "────────────────",
-        "",
-        "💸 Расходы",
-        f"{format_money(current_expenses)} ₽ "
-        f"{expense_change}",
-    ]
-
-    if current_categories:
-        lines.extend([
-            "",
-            "Расходы по категориям",
-        ])
-
-        # Сначала самые большие расходы
-        for category, amount in sorted(
-            current_categories.items(),
-            key=lambda item: item[1],
-            reverse=True,
-        ):
-            lines.append(
-                f"• {category} — {format_money(amount)} ₽"
-            )
-
-    else:
-        lines.extend([
-            "",
-            "Расходов за неделю не было.",
-        ])
-
-    lines.extend([
-        "────────────────",
-        "",
-        "🏦 Капитал",
-        "Функция в разработке",
-        "────────────────",
-        "",
-        "🧠 Анализ импульсивности",
-        "Функция в разработке",
-    ])
-
-    return "\n".join(lines)
-
-async def send_weekly_report(
+async def delete_operation_callback(
+    update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Отправляет еженедельный отчет."""
+    """Удаляет операцию, которую пользователь только что создал"""
 
-    report = build_weekly_report()
+    if not is_allowed(update):
+        return
 
-    await context.bot.send_message(
-        chat_id=ALLOWED_USER_ID,
-        text=report,
+    query = update.callback_query
+    await query.answer()
+
+    # Получение ID операции из callback_data
+    operation_id = query.data.split(":", 1)[1]
+
+    # Передача удаления в google_sheets.py
+    deleted_operation = delete_operation(operation_id)
+
+    # Если операция не найдена (None)
+    if deleted_operation is None:
+        await query.edit_message_text(
+            "Не удалось найти эту операцию."
+        )
+        return
+
+    # Получение данных удаленной строки
+    operation_date = deleted_operation[1]
+    operation_type = deleted_operation[2]
+    category = deleted_operation[3]
+    amount = deleted_operation[4]
+
+    await query.edit_message_text(
+        "Операция отменена.\n\n"
+        f"ID: {operation_id}\n"
+        f"{operation_date}\n"
+        f"{operation_type}: {category}\n"
+        f"{amount} ₽"
     )
+
+
+async def delete_recent_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Показывает подтверждение удаления операции"""
+
+    if not is_allowed(update):
+        return
+
+    query = update.callback_query
+    await query.answer()
+
+    operation_id = query.data.split(":", 1)[1]
+
+    # Создание 2-х кнопок: удалить и отмена
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "Да, удалить",
+                callback_data=f"confirm_delete:{operation_id}",
+            ),
+            InlineKeyboardButton(
+                "Отмена",
+                callback_data=f"cancel_delete:{operation_id}",
+            ),
+        ]
+    ])
+
+    # Меняем только клавиатуру существующего смс
+    await query.edit_message_reply_markup(reply_markup=keyboard)
+
+
+async def confirm_delete_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Удаляет выбранную операцию после подтверждения"""
+
+    if not is_allowed(update):
+        return
+
+    query = update.callback_query
+    await query.answer()
+
+    operation_id = query.data.split(":", 1)[1]
+
+    # Удаляем операцию через слой Google Sheets
+    deleted_operation = delete_operation(operation_id)
+
+    if deleted_operation is None:
+        await query.edit_message_text(
+            "Не удалось найти эту операцию."
+        )
+        return
+
+    operation_date = deleted_operation[1]
+    operation_type = deleted_operation[2]
+    category = deleted_operation[3]
+    amount = deleted_operation[4]
+
+    await query.edit_message_text(
+        "Операция удалена.\n\n"
+        f"ID: {operation_id}\n"
+        f"{operation_date}\n"
+        f"{operation_type}: {category}\n"
+        f"{amount} ₽"
+    )
+
+
+async def cancel_delete_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Отменяет удаление операции"""
+
+    if not is_allowed(update):
+        return
+
+    query = update.callback_query
+    await query.answer()
+
+    operation_id = query.data.split(":", 1)[1]
+
+    # Возвращение обычной кнопки удаления
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "🗑 Удалить",
+                callback_data=f"delete_recent:{operation_id}",
+            )
+        ]
+    ])
+
+    await query.edit_message_reply_markup(reply_markup=keyboard)
+
+# Аналитика
+
 
 async def statistics(
     update: Update,
@@ -2621,142 +1437,1372 @@ async def statistics_selected(
         "\n".join(lines)
     )
 
-async def delete_operation_callback(
+# Планирование
+
+
+async def start_planning(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Удаляет операцию, которую пользователь только что создал"""
+    """Открывает раздел планирования."""
 
     if not is_allowed(update):
-        return
+        return ConversationHandler.END
 
-    query = update.callback_query
-    await query.answer()
+    context.user_data.clear()
 
-    # Получение ID операции из callback_data
-    operation_id = query.data.split(":", 1)[1]
-
-    # Передача удаления в google_sheets.py
-    deleted_operation = delete_operation(operation_id)
-
-    # Если операция не найдена (None)
-    if deleted_operation is None:
-        await query.edit_message_text(
-            "Не удалось найти эту операцию."
-        )
-        return
-
-    # Получение данных удаленной строки
-    operation_date = deleted_operation[1]
-    operation_type = deleted_operation[2]
-    category = deleted_operation[3]
-    amount = deleted_operation[4]
-
-    await query.edit_message_text(
-        "Операция отменена.\n\n"
-        f"ID: {operation_id}\n"
-        f"{operation_date}\n"
-        f"{operation_type}: {category}\n"
-        f"{amount} ₽"
+    await update.message.reply_text(
+        "Планирование\n\n"
+        "Что хочешь сделать?",
+        reply_markup=planning_keyboard(),
     )
 
-async def delete_recent_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Показывает подтверждение удаления операции"""
-
-    if not is_allowed(update):
-        return
-
-    query = update.callback_query
-    await query.answer()
-
-    operation_id = query.data.split(":", 1)[1]
-
-    # Создание 2-х кнопок: удалить и отмена
-    keyboard = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton(
-                "Да, удалить",
-                callback_data=f"confirm_delete:{operation_id}",
-            ),
-            InlineKeyboardButton(
-                "Отмена",
-                callback_data=f"cancel_delete:{operation_id}",
-            ),
-        ]
-    ])
-
-    # Меняем только клавиатуру существующего смс
-    await query.edit_message_reply_markup(reply_markup=keyboard)
-
-async def confirm_delete_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Удаляет выбранную операцию после подтверждения"""
-
-    if not is_allowed(update):
-        return
-
-    query = update.callback_query
-    await query.answer()
-
-    operation_id = query.data.split(":", 1)[1]
-
-    # Удаляем операцию через слой Google Sheets
-    deleted_operation = delete_operation(operation_id)
-
-    if deleted_operation is None:
-        await query.edit_message_text(
-            "Не удалось найти эту операцию."
-        )
-        return
-
-    operation_date = deleted_operation[1]
-    operation_type = deleted_operation[2]
-    category = deleted_operation[3]
-    amount = deleted_operation[4]
-
-    await query.edit_message_text(
-        "Операция удалена.\n\n"
-        f"ID: {operation_id}\n"
-        f"{operation_date}\n"
-        f"{operation_type}: {category}\n"
-        f"{amount} ₽"
+    await update.message.reply_text(
+        "Можешь отменить планирование в любой момент.",
+        reply_markup=cancel_keyboard(),
     )
 
-async def cancel_delete_operation(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Отменяет удаление операции"""
+    return PLANNING_MENU
 
-    if not is_allowed(update):
-        return
+
+async def cancel_conversation(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Завершает текущий сценарий и возвращает главное меню."""
+
+    context.user_data.clear()
+
+    await update.message.reply_text(
+        "Действие отменено.\n\n"
+        "Что ещё?",
+        reply_markup=main_keyboard(),
+    )
+
+    return ConversationHandler.END
+
+
+async def planning_action(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор действия в разделе планирования"""
 
     query = update.callback_query
     await query.answer()
 
-    operation_id = query.data.split(":", 1)[1]
+    action = query.data.split(":", 1)[1]
 
-    # Возвращение обычной кнопки удаления
-    keyboard = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton(
-                "🗑 Удалить",
-                callback_data=f"delete_recent:{operation_id}",
+    if action == "back":
+        context.user_data.clear()
+
+        await query.message.delete()
+
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            text="Что ещё?",
+            reply_markup=main_keyboard(),
+        )
+
+        return ConversationHandler.END
+
+    if action == "view":
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Доходы",
+                        callback_data="plan_view_type:income",
+                    ),
+                    InlineKeyboardButton(
+                        "Расходы",
+                        callback_data="plan_view_type:expense",
+                    ),
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Назад",
+                        callback_data="plan_view:back",
+                    )
+                ],
+            ]
+        )
+
+        await query.message.edit_text(
+            "Что хочешь посмотреть?",
+            reply_markup=keyboard,
+        )
+
+        return PLAN_VIEW_TYPE
+
+
+    elif action == "setup":
+
+        await query.message.edit_text(
+
+            "Настройка планов\n\n"
+
+            "Что хочешь сделать?",
+
+            reply_markup=InlineKeyboardMarkup(
+
+                [
+
+                    [
+
+                        InlineKeyboardButton(
+
+                            "Настроить все планы",
+
+                            callback_data="plan_setup:all",
+
+                        )
+
+                    ],
+
+                    [
+
+                        InlineKeyboardButton(
+
+                            "Настроить один план",
+
+                            callback_data="plan_setup:one",
+
+                        )
+
+                    ],
+
+                    [
+
+                        InlineKeyboardButton(
+
+                            "Назад",
+
+                            callback_data="plan_setup:back",
+
+                        )
+
+                    ],
+
+                ]
+
+            ),
+
+        )
+
+        return PLAN_SETUP
+
+
+    elif action == "forecast":
+
+        await show_expense_forecast(query.message)
+
+        return PLAN_FORECAST
+
+    return PLANNING_MENU
+
+
+async def plan_setup_action(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор способа настройки планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    value = query.data.split(":", 1)[1]
+
+    if value == "all":
+        await query.message.edit_text(
+            "Какие планы настроить?",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "Доходы",
+                            callback_data="plan_type:income",
+                        ),
+                        InlineKeyboardButton(
+                            "Расходы",
+                            callback_data="plan_type:expense",
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "Назад",
+                            callback_data="plan_setup:back",
+                        )
+                    ],
+                ]
+            ),
+        )
+
+        return PLAN_TYPE
+
+    if value == "one":
+        await query.message.edit_text(
+            "План какой группы изменить?",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "Доходы",
+                            callback_data="edit_plan_type:income",
+                        ),
+                        InlineKeyboardButton(
+                            "Расходы",
+                            callback_data="edit_plan_type:expense",
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "Назад",
+                            callback_data="plan_setup:back",
+                        )
+                    ],
+                ]
+            ),
+        )
+
+        return EDIT_PLAN_TYPE
+
+    if value == "back":
+        await query.message.edit_text(
+            "Планирование\n\n"
+            "Что хочешь сделать?",
+            reply_markup=planning_keyboard(),
+        )
+
+        return PLANNING_MENU
+
+
+async def plan_setup_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает в меню настройки планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    await query.message.edit_text(
+        "Настройка планов\n\n"
+        "Что хочешь сделать?",
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Настроить все планы",
+                        callback_data="plan_setup:all",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Настроить один план",
+                        callback_data="plan_setup:one",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Назад",
+                        callback_data="plan_setup:back",
+                    )
+                ],
+            ]
+        ),
+    )
+
+    return PLAN_SETUP
+
+
+async def plan_view_type_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор группы для просмотра планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    value = query.data.split(":", 1)[1]
+
+    if value == "income":
+        operation_type = "Доход"
+    else:
+        operation_type = "Расход"
+
+    return await show_plan_progress(
+        query.message,
+        operation_type,
+    )
+
+
+async def plan_view_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает в меню планирования."""
+
+    query = update.callback_query
+    await query.answer()
+
+    await query.message.edit_text(
+        "Планирование\n\n"
+        "Что хочешь сделать?",
+        reply_markup=planning_keyboard(),
+    )
+
+    return PLANNING_MENU
+
+
+async def show_plan_progress(
+    message,
+    operation_type,
+):
+    """Показывает выполнение планов по выбранной группе."""
+
+    today = datetime.now(MOSCOW_TZ).date()
+
+    # Получаем все планы выбранной группы одним запросом
+    plans = get_category_plans(
+        today,
+        operation_type,
+    )
+
+    # Получаем все операции одним запросом
+    operations = get_all_operations()
+
+    # Здесь будем хранить фактические суммы по категориям
+    actuals = defaultdict(Decimal)
+
+    # Начало текущего месяца
+    month_start = today.replace(day=1)
+
+    # Проходим по всем операциям
+    for row in operations:
+        if len(row) < 6:
+            continue
+
+        operation_date = row[1]
+        row_operation_type = row[2]
+        category = row[3]
+        amount = row[4]
+
+        try:
+            operation_date = datetime.strptime(
+                operation_date,
+                "%d.%m.%Y",
+            ).date()
+
+            amount = Decimal(
+                str(amount).replace(",", ".").replace(" ", "")
             )
+
+        except (ValueError, InvalidOperation):
+            continue
+
+        # Берем только операции текущего месяца
+        if not month_start <= operation_date <= today:
+            continue
+
+        # Берем только доходы или расходы выбранного типа
+        if row_operation_type != operation_type:
+            continue
+
+        actuals[category] += amount
+
+    # Формируем заголовок
+    emoji = "📈" if operation_type == "Доход" else "📉"
+
+    lines = [
+        f"{emoji} Планы {operation_type.lower()}",
+        f"Месяц: {today.strftime('%m.%Y')}",
+        "",
+    ]
+
+    total_plan = Decimal("0")
+    total_actual = Decimal("0")
+
+    # Показываем только категории, у которых есть план
+    for category, plan in plans.items():
+
+        plan = Decimal(str(plan))
+
+        if plan <= 0:
+            continue
+
+        actual = actuals[category]
+
+        percent = actual / plan * Decimal("100")
+
+        bar = make_progress_bar(float(percent))
+
+        lines.extend([
+            f"{category}",
+            f"{bar} {percent:.0f}%",
+            f"{actual} / {plan} ₽",
+            "",
+        ])
+
+        total_plan += plan
+        total_actual += actual
+
+    # Если ни одного плана нет
+    if total_plan == 0:
+        lines.extend([
+            "Планов пока нет.",
+            "",
+            "Настрой план хотя бы для одной категории.",
+        ])
+
+    else:
+        total_percent = (
+                total_actual / total_plan * Decimal("100")
+        )
+
+        total_bar = make_progress_bar(
+            float(total_percent),
+            length=20,
+        )
+
+        lines.extend([
+            "",
+            "━━━━━━━━━━━━━━━━━━━━",
+            "ИТОГО",
+            "",
+            f"{total_bar} {total_percent:.0f}%",
+            f"{total_actual} / {total_plan} ₽",
+        ])
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Доходы",
+                    callback_data="plan_view_type:income",
+                ),
+                InlineKeyboardButton(
+                    "Расходы",
+                    callback_data="plan_view_type:expense",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="plan_view:back",
+                )
+            ],
         ]
-    ])
+    )
 
-    await query.edit_message_reply_markup(reply_markup=keyboard)
+    await message.edit_text(
+        "\n".join(lines),
+        reply_markup=keyboard,
+    )
 
-async def plan_amount_back(
+
+async def show_expense_forecast(message):
+    """Показывает прогноз расходов до конца месяца."""
+
+    today = datetime.now(MOSCOW_TZ).date()
+    month_start = today.replace(day=1)
+
+    months = [
+        "Январь",
+        "Февраль",
+        "Март",
+        "Апрель",
+        "Май",
+        "Июнь",
+        "Июль",
+        "Август",
+        "Сентябрь",
+        "Октябрь",
+        "Ноябрь",
+        "Декабрь",
+    ]
+
+    month_name = months[today.month - 1]
+
+    operations = get_all_operations()
+
+    total_expenses = Decimal("0")
+
+    for row in operations:
+        if len(row) < 6:
+            continue
+
+        operation_date = row[1]
+        operation_type = row[2]
+        amount = row[4]
+
+        try:
+            operation_date = datetime.strptime(
+                operation_date,
+                "%d.%m.%Y",
+            ).date()
+
+            amount = Decimal(
+                str(amount).replace(",", ".").replace(" ", "")
+            )
+
+        except (ValueError, InvalidOperation):
+            continue
+
+        if not month_start <= operation_date <= today:
+            continue
+
+        if operation_type != "Расход":
+            continue
+
+        total_expenses += amount
+
+    days_passed = (today - month_start).days + 1
+
+    next_month = (
+        today.replace(day=28) + timedelta(days=4)
+    ).replace(day=1)
+
+    last_day = next_month - timedelta(days=1)
+
+    days_in_month = last_day.day
+    days_left = days_in_month - days_passed
+
+    average_per_day = (
+        total_expenses / Decimal(days_passed)
+    )
+
+    forecast_remaining = (
+        average_per_day * Decimal(days_left)
+    )
+
+    expected_month_expenses = (
+        total_expenses + forecast_remaining
+    )
+
+    text = (
+        "📊 Прогноз расходов\n\n"
+        f"{month_name} {today.year}\n\n"
+        "К концу месяца\n"
+        f"≈ {format_money(expected_month_expenses)} ₽\n\n"
+        f"Уже потрачено: {format_money(total_expenses)} ₽\n"
+        f"Осталось по прогнозу: {format_money(forecast_remaining)} ₽\n\n"
+        f"Средний расход: {format_money(average_per_day)} ₽ в день\n"
+        f"{days_passed} день прошло · {days_left} дней осталось"
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="plan_forecast:back",
+                )
+            ]
+        ]
+    )
+
+    await message.edit_text(
+        text,
+        reply_markup=keyboard,
+    )
+
+
+async def plan_forecast_back(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Возвращает к текущей категории."""
+    """Возвращает в меню планирования."""
 
     query = update.callback_query
     await query.answer()
+
+    await query.message.edit_text(
+        "Планирование\n\n"
+        "Что хочешь сделать?",
+        reply_markup=planning_keyboard(),
+    )
+
+    return PLANNING_MENU
+
+
+async def show_next_plan_category(
+    message,
+    context: ContextTypes.DEFAULT_TYPE,
+    send_new=False,
+    prefix_text=None,
+):
+    """Показывает текущую категорию для настройки плана."""
+
+    operation_type = context.user_data["plan_operation_type"]
+    index = context.user_data["plan_index"]
+
+    categories = get_categories(operation_type)
+
+    # Если категории закончились
+    if index >= len(categories):
+        text = (
+            "Настройка планов закончена.\n\n"
+            "Что хочешь сделать?"
+        )
+
+        if prefix_text:
+            text = f"{prefix_text}\n\n{text}"
+
+        if send_new:
+            await message.reply_text(
+                text,
+                reply_markup=planning_keyboard(),
+            )
+        else:
+            await message.edit_text(
+                text,
+                reply_markup=planning_keyboard(),
+            )
+
+        return PLANNING_MENU
+
+    category = categories[index]
+    today = datetime.now(MOSCOW_TZ).date()
+    current_plan = get_category_plan(
+        today,
+        operation_type,
+        category,
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Настроить план",
+                    callback_data="plan_category:edit",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "Без плана",
+                    callback_data="plan_category:none",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "Настроить следующую",
+                    callback_data="plan_category:next",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "Закончить настройку",
+                    callback_data="plan_category:finish",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="plan_category:back",
+                )
+            ],
+        ]
+    )
+
+    text = (
+        f"{operation_type}\n\n"
+        f"Категория: {category}\n"
+        f"Текущий план: {current_plan} ₽\n\n"
+        "Что сделать?"
+    )
+
+    # Если нужно отправить новое сообщение
+    if send_new:
+        if prefix_text:
+            text = f"{prefix_text}\n\n{text}"
+
+        await message.reply_text(
+            text,
+            reply_markup=keyboard,
+        )
+
+    # Обычный режим: изменяем существующее сообщение
+    else:
+        await message.edit_text(
+            text,
+            reply_markup=keyboard,
+        )
+
+    return PLAN_CATEGORY_ACTION
+
+
+async def plan_type_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор группы планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    value = query.data.split(":", 1)[1]
+
+    if value == "income":
+        context.user_data["plan_operation_type"] = "Доход"
+    else:
+        context.user_data["plan_operation_type"] = "Расход"
+
+    context.user_data["plan_index"] = 0
 
     return await show_next_plan_category(
         query.message,
         context,
     )
+
+
+async def plan_category_action(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает действие с текущей категорией."""
+
+    query = update.callback_query
+    await query.answer()
+
+    action = query.data.split(":", 1)[1]
+
+    if action == "edit":
+        category = get_categories(
+            context.user_data["plan_operation_type"]
+        )[context.user_data["plan_index"]]
+
+        await query.message.reply_text(
+            f"Введи сумму плана для категории «{category}».\n\n"
+            "Например: 5000 или 5000,50.",
+            reply_markup=cancel_keyboard(),
+        )
+
+        return PLAN_AMOUNT
+
+    if action == "none":
+        operation_type = context.user_data["plan_operation_type"]
+        index = context.user_data["plan_index"]
+        category = get_categories(operation_type)[index]
+
+        today = datetime.now(MOSCOW_TZ).date()
+
+        success = set_category_plan(
+            today,
+            operation_type,
+            category,
+            Decimal("0"),
+        )
+
+        if not success:
+            await query.message.edit_text(
+                "Не удалось записать план.\n"
+                "Проверь, что лист текущего месяца существует.",
+                reply_markup=planning_keyboard(),
+            )
+
+            return PLANNING_MENU
+
+        context.user_data["plan_index"] += 1
+
+        return await show_next_plan_category(
+            query.message,
+            context,
+        )
+
+    if action == "next":
+        context.user_data["plan_index"] += 1
+
+        return await show_next_plan_category(
+            query.message,
+            context,
+        )
+
+    if action == "finish":
+        await query.message.edit_text(
+            "Настройка планов завершена.\n\n"
+            "Что хочешь сделать?",
+            reply_markup=planning_keyboard(),
+        )
+
+        return PLANNING_MENU
+
+    if action == "back":
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Доходы",
+                        callback_data="plan_type:income",
+                    ),
+                    InlineKeyboardButton(
+                        "Расходы",
+                        callback_data="plan_type:expense",
+                    ),
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Назад",
+                        callback_data="plan_setup:back",
+                    )
+                ],
+            ]
+        )
+
+        await query.message.edit_text(
+            "Какие планы настроить?",
+            reply_markup=keyboard,
+        )
+
+        return PLAN_TYPE
+
+    return PLAN_CATEGORY_ACTION
+
+
+async def plan_amount_entered(update, context):
+    text = update.message.text.strip()
+
+    if text == "❌ Отменить":
+        context.user_data.clear()
+
+        await update.message.reply_text(
+            "Настройка планов отменена.",
+            reply_markup=main_keyboard(),
+        )
+
+        return ConversationHandler.END
+
+    text = text.replace(" ", "").replace(",", ".")
+
+    try:
+        amount = Decimal(text)
+    except InvalidOperation:
+        await update.message.reply_text(
+            "Не получилось распознать сумму.\n"
+            "Напиши, например: 5000 или 5000,50."
+        )
+        return PLAN_AMOUNT
+
+    if amount <= 0:
+        await update.message.reply_text(
+            "План должен быть больше нуля.\n"
+            "Для нулевого плана используй «Без плана»."
+        )
+        return PLAN_AMOUNT
+
+    operation_type = context.user_data["plan_operation_type"]
+    index = context.user_data["plan_index"]
+    category = get_categories(operation_type)[index]
+    today = datetime.now(MOSCOW_TZ).date()
+
+    success = set_category_plan(
+        today,
+        operation_type,
+        category,
+        amount,
+    )
+
+    if not success:
+        await update.message.reply_text(
+            "Не удалось сохранить план.\n"
+            "Проверь, что лист текущего месяца существует."
+        )
+        return PLAN_AMOUNT
+
+    # Переходим к следующей категории
+    context.user_data["plan_index"] += 1
+
+    # Показываем следующую категорию новым сообщением
+    return await show_next_plan_category(
+        update.message,
+        context,
+        send_new=True,
+        prefix_text=(
+            f"План категории «{category}» сохранён: {amount} ₽"
+        ),
+    )
+
+
+async def edit_plan_type_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Показывает категории для изменения одного плана."""
+
+    query = update.callback_query
+    await query.answer()
+
+    value = query.data.split(":", 1)[1]
+
+    if value == "income":
+        operation_type = "Доход"
+    else:
+        operation_type = "Расход"
+
+    context.user_data["edit_plan_operation_type"] = operation_type
+
+    categories = get_categories(operation_type)
+    buttons = []
+
+    row = []
+
+    for category in categories:
+        row.append(
+            InlineKeyboardButton(
+                category,
+                callback_data=f"edit_category:{category}",
+            )
+        )
+
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+
+    if row:
+        buttons.append(row)
+
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                "Назад",
+                callback_data="edit_plan:back",
+            )
+        ]
+    )
+
+    await query.message.edit_text(
+        "Выбери категорию:",
+        reply_markup=InlineKeyboardMarkup(buttons),
+    )
+
+    return EDIT_PLAN_CATEGORY
+
+
+async def edit_plan_category_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Выбирает категорию для изменения плана"""
+
+    query = update.callback_query
+    await query.answer()
+
+    category = query.data.split(":", 1)[1]
+
+    context.user_data["edit_plan_category"] = category
+
+    operation_type = context.user_data["edit_plan_operation_type"]
+    today = datetime.now(MOSCOW_TZ).date()
+
+    current_plan = get_category_plan(
+        today,
+        operation_type,
+        category,
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="edit_plan_amount:back",
+                )
+            ]
+        ]
+    )
+
+    await query.message.edit_text(
+        f"{operation_type}\n\n"
+        f"Категория: {category}\n"
+        f"Текущий план: {current_plan} ₽\n\n"
+        "Введи новый план:",
+        reply_markup=keyboard,
+    )
+
+    return EDIT_PLAN_AMOUNT
+
+
+async def edit_plan_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает к выбору группы планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Доходы",
+                    callback_data="edit_plan_type:income",
+                ),
+                InlineKeyboardButton(
+                    "Расходы",
+                    callback_data="edit_plan_type:expense",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="plan_setup:back",
+                )
+            ],
+        ]
+    )
+
+    await query.message.edit_text(
+        "План какой группы изменить?",
+        reply_markup=keyboard,
+    )
+
+    return EDIT_PLAN_TYPE
+
+
+async def edit_plan_amount_entered(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Сохраняет новый план одной категории."""
+
+    text = update.message.text.strip()
+
+    if text == "❌ Отменить":
+        await update.message.reply_text(
+            "Изменение отменено.",
+            reply_markup=planning_keyboard(),
+        )
+
+        context.user_data.clear()
+
+        return PLANNING_MENU
+
+    text = text.replace(" ", "").replace(",", ".")
+
+    try:
+        amount = Decimal(text)
+    except InvalidOperation:
+        await update.message.reply_text(
+            "Не получилось распознать сумму.\n"
+            "Напиши, например: 5000 или 5000,50."
+        )
+
+        return EDIT_PLAN_AMOUNT
+
+    if amount < 0:
+        await update.message.reply_text(
+            "Сумма не может быть отрицательной."
+        )
+
+        return EDIT_PLAN_AMOUNT
+
+    operation_type = context.user_data["edit_plan_operation_type"]
+    category = context.user_data["edit_plan_category"]
+
+    today = datetime.now(MOSCOW_TZ).date()
+
+    success = set_category_plan(
+        today,
+        operation_type,
+        category,
+        amount,
+    )
+
+    if not success:
+        await update.message.reply_text(
+            "Не удалось изменить план.\n"
+            "Проверь, что лист текущего месяца существует."
+        )
+
+        return EDIT_PLAN_AMOUNT
+
+    await update.message.reply_text(
+        f"План категории «{category}» изменён: {amount} ₽.",
+        reply_markup=planning_keyboard(),
+    )
+
+    context.user_data.clear()
+
+    return PLANNING_MENU
+
+
+async def edit_plan_amount_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает к выбору категории."""
+
+    query = update.callback_query
+    await query.answer()
+
+    operation_type = context.user_data["edit_plan_operation_type"]
+
+    categories = get_categories(operation_type)
+
+    buttons = []
+
+    for category in categories:
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    category,
+                    callback_data=f"edit_category:{category}",
+                )
+            ]
+        )
+
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                "Назад",
+                callback_data="edit_plan:back",
+            )
+        ]
+    )
+
+    await query.message.edit_text(
+        "Выбери категорию:",
+        reply_markup=InlineKeyboardMarkup(buttons),
+    )
+
+    return EDIT_PLAN_CATEGORY
+
+# Еженедельный отчет
+
+
+def get_weekly_data(
+    start_date,
+    end_date,
+):
+    """Считает доходы, расходы и категории за период."""
+
+    operations = get_all_operations()
+
+    total_income = Decimal("0")
+    total_expenses = Decimal("0")
+    categories = defaultdict(Decimal)
+
+    for row in operations:
+        if len(row) < 6:
+            continue
+
+        operation_type = row[2]
+        category = row[3]
+        amount = row[4]
+
+        try:
+            operation_date = datetime.strptime(
+                row[1],
+                "%d.%m.%Y",
+            ).date()
+
+            amount = Decimal(
+                str(amount).replace(",", ".").replace(" ", "")
+            )
+
+        except (ValueError, InvalidOperation):
+            continue
+
+        if not start_date <= operation_date <= end_date:
+            continue
+
+        if operation_type == "Доход":
+            total_income += amount
+
+        elif operation_type == "Расход":
+            total_expenses += amount
+            categories[category] += amount
+
+    return total_income, total_expenses, categories
+
+
+def format_weekly_change(
+    current,
+    previous,
+):
+    """Показывает изменение показателя относительно прошлой недели."""
+
+    difference = current - previous
+
+    if difference > 0:
+        return f"↑ {format_money(difference)} ₽"
+
+    if difference < 0:
+        return f"↓ {format_money(abs(difference))} ₽"
+
+    return "→ без изменений"
+
+
+def format_week_range(
+    start_date,
+    end_date,
+):
+    """Форматирует диапазон дат недели."""
+
+    months = [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря",
+    ]
+
+    if (
+        start_date.month == end_date.month
+        and start_date.year == end_date.year
+    ):
+        return (
+            f"{start_date.day}–"
+            f"{end_date.day} "
+            f"{months[start_date.month - 1]}"
+        )
+
+    if start_date.year == end_date.year:
+        return (
+            f"{start_date.day} "
+            f"{months[start_date.month - 1]}–"
+            f"{end_date.day} "
+            f"{months[end_date.month - 1]}"
+        )
+
+    return (
+        f"{start_date.day} "
+        f"{months[start_date.month - 1]} "
+        f"{start_date.year}–"
+        f"{end_date.day} "
+        f"{months[end_date.month - 1]} "
+        f"{end_date.year}"
+    )
+
+
+def build_weekly_report():
+    """Формирует еженедельный финансовый отчет."""
+
+    today = datetime.now(MOSCOW_TZ).date()
+
+    # Текущая неделя: понедельник–воскресенье
+    current_week_start = (
+        today - timedelta(days=today.weekday())
+    )
+    current_week_end = current_week_start + timedelta(days=6)
+
+    # Предыдущая неделя
+    previous_week_start = current_week_start - timedelta(days=7)
+    previous_week_end = current_week_start - timedelta(days=1)
+
+    (
+        current_income,
+        current_expenses,
+        current_categories,
+    ) = get_weekly_data(
+        current_week_start,
+        current_week_end,
+    )
+
+    (
+        previous_income,
+        previous_expenses,
+        _,
+    ) = get_weekly_data(
+        previous_week_start,
+        previous_week_end,
+    )
+
+    # Итог недели
+    weekly_result = current_income - current_expenses
+
+    income_change = format_weekly_change(
+        current_income,
+        previous_income,
+    )
+
+    expense_change = format_weekly_change(
+        current_expenses,
+        previous_expenses,
+    )
+
+    date_range = format_week_range(
+        current_week_start,
+        current_week_end,
+    )
+
+    lines = [
+        "📅 Итоги недели",
+        date_range,
+        "────────────────",
+        "",
+        "📌 Итог недели",
+        f"{'+' if weekly_result >= 0 else ''}"
+        f"{format_money(weekly_result)} ₽",
+        "────────────────",
+        "",
+        "💰 Доходы",
+        f"{format_money(current_income)} ₽ "
+        f"{income_change}",
+        "────────────────",
+        "",
+        "💸 Расходы",
+        f"{format_money(current_expenses)} ₽ "
+        f"{expense_change}",
+    ]
+
+    if current_categories:
+        lines.extend([
+            "",
+            "Расходы по категориям",
+        ])
+
+        # Сначала самые большие расходы
+        for category, amount in sorted(
+            current_categories.items(),
+            key=lambda item: item[1],
+            reverse=True,
+        ):
+            lines.append(
+                f"• {category} — {format_money(amount)} ₽"
+            )
+
+    else:
+        lines.extend([
+            "",
+            "Расходов за неделю не было.",
+        ])
+
+    lines.extend([
+        "────────────────",
+        "",
+        "🏦 Капитал",
+        "Функция в разработке",
+        "────────────────",
+        "",
+        "🧠 Анализ импульсивности",
+        "Функция в разработке",
+    ])
+
+    return "\n".join(lines)
+
+
+async def send_weekly_report(
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Отправляет еженедельный отчет."""
+
+    report = build_weekly_report()
+
+    await context.bot.send_message(
+        chat_id=ALLOWED_USER_ID,
+        text=report,
+    )
+
 
 def main():
     """Запускает Telegram-бота"""
@@ -2905,10 +2951,6 @@ def main():
 
             # Ввод суммы плана
             PLAN_AMOUNT: [
-                CallbackQueryHandler(
-                    plan_amount_back,
-                    pattern="^plan_amount:back$",
-                ),
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
                     plan_amount_entered,
@@ -3031,7 +3073,7 @@ def main():
         )
     )
 
-    # Обработчик кнопки delete_resent:*
+    # Обработчик кнопки delete_recent:*
     application.add_handler(
         CallbackQueryHandler(
             delete_recent_operation,
@@ -3056,8 +3098,8 @@ def main():
     )
 
     async def error_handler(
-            update: object,
-            context: ContextTypes.DEFAULT_TYPE,
+        update: object,
+        context: ContextTypes.DEFAULT_TYPE,
     ):
         print("=" * 60)
         print("ОШИБКА ОБРАБОТКИ UPDATE")
@@ -3083,6 +3125,6 @@ def main():
         # Локальный запуск polling
         application.run_polling()
 
-# Если файл запущен напрямую, выполнить main(). Если bot.py будет импортирован в другой файл, main() автоматически запускаться не будет
+
 if __name__ == "__main__":
     main()
