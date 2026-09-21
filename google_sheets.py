@@ -237,6 +237,41 @@ def get_plan_cell(month_date, operation_type, category):
 
     return None, None
 
+def get_category_plans(month_date, operation_type):
+    """Получает все планы категорий одним запросом."""
+
+    month_sheet = get_month_sheet(month_date)
+
+    if month_sheet is None:
+        return {}
+
+    if operation_type == "Доход":
+        data = month_sheet.get("A7:B11")
+    else:
+        data = month_sheet.get("A16:B38")
+
+    plans = {}
+
+    for row in data:
+        if not row:
+            continue
+
+        category = row[0].strip()
+
+        if len(row) > 1 and row[1]:
+            try:
+                amount = Decimal(
+                    row[1].replace(" ", "").replace(",", ".")
+                )
+            except InvalidOperation:
+                amount = Decimal("0")
+        else:
+            amount = Decimal("0")
+
+        plans[category] = amount
+
+    return plans
+
 def get_category_plan(month_date, operation_type, category):
     """Получает план выбранной категории"""
 
