@@ -1,21 +1,23 @@
-import os       # Стандартный модуль Python для взаимодействия с ОС
+import os  # Стандартный модуль Python для работы с ОС
+from datetime import datetime  # Для преобразования строки с датой в объект даты
+from decimal import Decimal, InvalidOperation  # Для точных денежных вычислений
 
-import gspread                                              # Библиотека для работы с Google Sheets
-from dotenv import load_dotenv                              # Для переменных окружения из .env
-from google.oauth2.service_account import Credentials       # Для создания учетных данных сервисного аккаунта Google
-from decimal import Decimal, InvalidOperation               # Для точных денежных вычислений, для обработки некорректных значений
-from datetime import datetime                               # Для преобразования строки с датой в объект даты
+import gspread  # Библиотека для работы с Google Sheets
+from dotenv import load_dotenv  # Для переменных окружения из .env
+from google.oauth2.service_account import Credentials  # Для создания учетных данных Google
+
 
 # Загружаем переменные из файла .env
 load_dotenv()
 
 # SCOPES определяет разрешения, которые нужны приложению при работе с Google API
 SCOPES = [
-    "https://www.googleapis.com/auth/spreadsheets",     # spreadsheets означает разрешение работать с Google Sheets
+    "https://www.googleapis.com/auth/spreadsheets",
 ]
 
-credentials_file = os.getenv("GOOGLE_CREDENTIALS_FILE")     # Путь к json-файлу сервисного аккаунта из переменной окружения
-spreadsheet_id = os.getenv("SPREADSHEET_ID")                # ID Google-таблицы
+# Получаем данные для подключения к Google Sheets
+credentials_file = os.getenv("GOOGLE_CREDENTIALS_FILE")
+spreadsheet_id = os.getenv("SPREADSHEET_ID")
 
 # Создание учетных данных Google на основе файла сервисного аккаунта
 credentials = Credentials.from_service_account_file(
@@ -23,11 +25,12 @@ credentials = Credentials.from_service_account_file(
     scopes=SCOPES,
 )
 
-client = gspread.authorize(credentials)             # Создается клиент Google Sheets
-spreadsheet = client.open_by_key(spreadsheet_id)    # Открытие таблицы по ее ID
+# Подключаемся к Google Sheets и открываем нужную таблицу
+client = gspread.authorize(credentials)
+spreadsheet = client.open_by_key(spreadsheet_id)
 
-operations_sheet = spreadsheet.worksheet("Операции")    # Получение листа Операции
-template_sheet = spreadsheet.worksheet("Шаблон")        # Получение листа Шаблон
+operations_sheet = spreadsheet.worksheet("Операции")
+template_sheet = spreadsheet.worksheet("Шаблон")
 
 # Список названий месяцев: Январь = 1, ..., Декабрь = 12
 MONTH_NAMES = [
@@ -46,16 +49,20 @@ MONTH_NAMES = [
 ]
 
 
+# Работа с месячными листами
+
 def get_month_sheet_name(operation_date):
-    """Возвращает название листа месяца по дате операции"""
+    """Возвращает название листа месяца по дате операции."""
 
-    month_name = MONTH_NAMES[operation_date.month - 1]      # Если operation_date.month = 9 -> 9-1 = 8 -> MONTH_NAMES[8] = "Сентябрь"
-    year = str(operation_date.year)[-2:]                    # Получение двух последних цифр года
+    # Если operation_date.month = 9, берем MONTH_NAMES[8] = "Сентябрь"
+    month_name = MONTH_NAMES[operation_date.month - 1]
+    year = str(operation_date.year)[-2:]
 
-    return f"{month_name} {year}"   # Получение название листа
+    return f"{month_name} {year}"
+
 
 def get_month_sheet(month_date):
-    """Возвращает месячный лист по указанной дате"""
+    """Возвращает месячный лист по указанной дате."""
 
     sheet_name = get_month_sheet_name(month_date)
 
@@ -64,157 +71,32 @@ def get_month_sheet(month_date):
     except gspread.WorksheetNotFound:
         return None
 
-def find_operation_cell(operation_date, operation_type, category):
-    """Находит ячейку операции на соответствующем месячном листе"""
 
-    # Получаем нужный месячный лист
-    month_sheet = get_month_sheet(operation_date)
-
-    # Если такого листа нет, возвращаем два значения None
-    if month_sheet is None:
-        return None, None
-
-    # В таблице расходы и доходы находятся в разных диапазонах
-    if operation_type == "Доход":
-        # Категории доходов
-        category_range = "A7:A11"
-        # Дни месяца
-        day_range = "E5:AI5"
-    else:
-        # Категории расходов
-        category_range = "A16:A38"
-        # Дни месяца
-        day_range = "E14:AI14"
-
-    # Получаем значения категорий через Google Sheets
-    categories = month_sheet.get(category_range)
-
-    # Пока строка категории неизвестна
-    category_row = None
-
-    # enumerate() позволяет одновременно получить index - номер элемента и row - сам элемент
-    for index, row in enumerate(categories, start=1):
-        # Проверяем, существует ли строка и совпадает ли ее значение без пробелов с нужной категорией
-        if row and row[0].strip() == category:
-            # Для доходов категории начинаются с 7 строки
-            if operation_type == "Доход":
-                category_row = 6 + index
-            # Для расходов категории начинаются с 16 строки
-            else:
-                category_row = 15 + index
-
-            # Категория найдена - дальше искать не надо
-            break
-
-    # Если категория не найдена, сообщаем об этом
-    if category_row is None:
-        return None, None
-
-    # Получение номеров дней из строки таблица
-    days = month_sheet.get(day_range)
-
-    day_number = operation_date.day
-
-    # Пока столбец неизвестен
-    day_column = None
-
-    # days[0] - первая строка полученного диапазона, start=5 означает, что мы считаем первый столбец диапазона столбцом E (5)
-    for index, row in enumerate(days[0], start=5):
-        # Сравниваем номер дня с содержимым ячейки
-        if str(row).strip() == str(day_number):
-            day_column = index
-            break
-
-    # Если день не найден, возвращаем None
-    if day_column is None:
-        return None, None
-
-    # Преобразование строки и столбца в привычное обозначение в таблице (например строка 20, столбец 16 -> P20)
-    cell = gspread.utils.rowcol_to_a1(
-        category_row,
-        day_column,
-    )
-
-    # Возвращаем объект листа и адрес ячейки
-    return month_sheet, cell
-
-def update_operation_note(
-    operation_date,
-    operation_type,
-    category,
-):
-    """Обновляет заметку у ячейки операции"""
-
-    # Находим лист и конкретную ячейку
-    month_sheet, cell = find_operation_cell(
-        operation_date,
-        operation_type,
-        category,
-    )
-
-    # Если нужный лист или ячейка не найдены, ничего не делаем
-    if month_sheet is None or cell is None:
-        return
-
-    # Получаем все строки листа "Операции"
-    rows = operations_sheet.get_all_values()
-
-    # Здесь собираем комментарии для заметки конкретной ячейки
-    comments = []
-
-    # Пропускаем первую строку с заголовками
-    for row in rows[1:]:
-
-        # Защита от слишком короткой строки
-        if len(row) < 6:
-            continue
-
-        date_value = row[1]
-        type_value = row[2]
-        category_value = row[3]
-        amount = row[4]
-        comment = row[5]
-
-        # Берем только операции, которые относятся к нужной дате, типу и категории, и у которых есть комментарий
-        if (
-                date_value == operation_date.strftime("%d.%m.%Y")
-                and type_value == operation_type
-                and category_value == category
-                and comment.strip()
-        ):
-            # Формируем строку вида: "850 Р - продукты домой"
-            comments.append(
-                f"{amount} ₽ — {comment.strip()}"
-            )
-
-    # Объединяем комментарии через перенос строки
-    note = "\n".join(comments)
-
-    month_sheet.update_note(cell, note)     # Записываем получившийся текст в заметку нужной ячейки
+# Работа с категориями
 
 def get_categories(operation_type):
-    """Получает категории доходов или расходов из листа Шаблон"""
+    """Получает категории доходов или расходов из листа Шаблон."""
 
-    # В зависимости от типа операции выбираем нужным диапазон
+    # Для разных типов операций используются разные диапазоны
     if operation_type == "Расход":
         values = template_sheet.get("A16:A38")
     else:
         values = template_sheet.get("A7:A11")
 
-    # Пока список категорий пустой
     categories = []
 
-    # Перебираем строки из Google Sheets
     for row in values:
-        # Если строка существует и ячейка не пустая, добавляем категорию
+        # Добавляем только непустые категории
         if row and row[0].strip():
             categories.append(row[0].strip())
 
-    # Возвращаем готовый список категорий
     return categories
 
+
+# Работа с планами
+
 def get_plan_cell(month_date, operation_type, category):
-    """Находит ячейку плана выбранной категории"""
+    """Находит ячейку плана выбранной категории."""
 
     month_sheet = get_month_sheet(month_date)
 
@@ -237,6 +119,7 @@ def get_plan_cell(month_date, operation_type, category):
 
     return None, None
 
+
 def get_category_plans(month_date, operation_type):
     """Получает все планы категорий одним запросом."""
 
@@ -258,6 +141,9 @@ def get_category_plans(month_date, operation_type):
 
         category = row[0].strip()
 
+        if not category:
+            continue
+
         if len(row) > 1 and row[1]:
             try:
                 amount = Decimal(
@@ -272,8 +158,9 @@ def get_category_plans(month_date, operation_type):
 
     return plans
 
+
 def get_category_plan(month_date, operation_type, category):
-    """Получает план выбранной категории"""
+    """Получает план выбранной категории."""
 
     month_sheet, cell = get_plan_cell(
         month_date,
@@ -296,13 +183,14 @@ def get_category_plan(month_date, operation_type, category):
     except InvalidOperation:
         return Decimal("0")
 
+
 def set_category_plan(
     month_date,
     operation_type,
     category,
     amount,
 ):
-    """Записывает новый план категории"""
+    """Записывает новый план категории."""
 
     month_sheet, cell = get_plan_cell(
         month_date,
@@ -321,50 +209,139 @@ def set_category_plan(
 
     return True
 
-def get_total_plan(month_date, operation_type):
-    """Получает общий план доходов или расходов за месяц"""
 
-    month_sheet = get_month_sheet(month_date)
+# Работа с отдельными ячейками операций
+
+def find_operation_cell(operation_date, operation_type, category):
+    """Находит ячейку операции на соответствующем месячном листе."""
+
+    month_sheet = get_month_sheet(operation_date)
 
     if month_sheet is None:
-        return Decimal("0")
+        return None, None
 
-    cell = "B6" if operation_type == "Доход" else "B15"
+    # В таблице доходы и расходы находятся в разных диапазонах
+    if operation_type == "Доход":
+        category_range = "A7:A11"
+        day_range = "E5:AI5"
+        first_category_row = 7
+    else:
+        category_range = "A16:A38"
+        day_range = "E14:AI14"
+        first_category_row = 16
 
-    value = month_sheet.acell(cell).value
+    categories = month_sheet.get(category_range)
 
-    if not value:
-        return Decimal("0")
+    category_row = None
 
-    try:
-        return Decimal(
-            value.replace(" ", "").replace(",", ".")
-        )
-    except InvalidOperation:
-        return Decimal("0")
+    # Ищем строку нужной категории
+    for index, row in enumerate(categories):
+        if row and row[0].strip() == category:
+            category_row = first_category_row + index
+            break
+
+    if category_row is None:
+        return None, None
+
+    # Получаем номера дней из строки таблицы
+    days = month_sheet.get(day_range)
+
+    if not days or not days[0]:
+        return None, None
+
+    day_number = operation_date.day
+    day_column = None
+
+    # Диапазон начинается со столбца E, то есть с номера 5
+    for index, row in enumerate(days[0], start=5):
+        if str(row).strip() == str(day_number):
+            day_column = index
+            break
+
+    if day_column is None:
+        return None, None
+
+    # Преобразуем номер строки и столбца в адрес ячейки, например P20
+    cell = gspread.utils.rowcol_to_a1(
+        category_row,
+        day_column,
+    )
+
+    return month_sheet, cell
+
+
+def update_operation_note(
+    operation_date,
+    operation_type,
+    category,
+):
+    """Обновляет заметку у ячейки операции."""
+
+    # Находим лист и конкретную ячейку
+    month_sheet, cell = find_operation_cell(
+        operation_date,
+        operation_type,
+        category,
+    )
+
+    if month_sheet is None or cell is None:
+        return
+
+    # Получаем все строки листа Операции
+    rows = operations_sheet.get_all_values()
+
+    comments = []
+
+    # Пропускаем строку с заголовками
+    for row in rows[1:]:
+        if len(row) < 6:
+            continue
+
+        date_value = row[1]
+        type_value = row[2]
+        category_value = row[3]
+        amount = row[4]
+        comment = row[5]
+
+        # Берем операции только нужной даты, типа и категории с непустым комментарием
+        if (
+            date_value == operation_date.strftime("%d.%m.%Y")
+            and type_value == operation_type
+            and category_value == category
+            and comment.strip()
+        ):
+            comments.append(
+                f"{amount} ₽ — {comment.strip()}"
+            )
+
+    note = "\n".join(comments)
+
+    # Записываем заметку в нужную ячейку
+    month_sheet.update_note(cell, note)
+
+
+# Работа с операциями
 
 def get_next_id():
-    """Возвращает следующий свободный ID операции"""
+    """Возвращает следующий свободный ID операции."""
 
-    values = operations_sheet.col_values(1)     # Получение первого столбца
+    values = operations_sheet.col_values(1)
 
-    # Если кроме заголовков ничего нет, то ID будет 1
+    # Если кроме заголовка ничего нет, начинаем с ID 1
     if len(values) <= 1:
         return 1
 
-    # Здесь храним корректные ID
     ids = []
 
     # Пропускаем заголовок
     for value in values[1:]:
         try:
-            ids.append(int(value))      # Превращение строк в целые числа
+            ids.append(int(value))
         except ValueError:
-
-            # Если значение не число, то пропускаем его
+            # Некорректные значения ID пропускаем
             pass
 
-    return max(ids, default=0) + 1      # Берет максимальный ID и прибавляет 1
+    return max(ids, default=0) + 1
 
 
 def add_operation(
@@ -375,89 +352,93 @@ def add_operation(
     comment,
     linked_operation_id=None,
 ):
-    """Добавляет новую операцию в таблицу"""
+    """Добавляет новую операцию в таблицу."""
 
-    # Получение нового уникального ID
+    # Получаем новый ID
     operation_id = get_next_id()
 
-    # Создание списка значений, который станет новой строкой таблицы
+    # Создаем новую строку таблицы
     row = [
         operation_id,
-        date.strftime("%d.%m.%Y"),      # Преобразовывает дату в строку
+        date.strftime("%d.%m.%Y"),
         operation_type,
         category,
-        float(amount),                  # В таблицу отправляем обычный float
+        float(amount),
         comment,
-        linked_operation_id or "",      # Если связанного ID нет, записываем пустую строку
+        linked_operation_id or "",
     ]
 
-    # Добавление строки в конец листа
+    # Добавляем строку в конец листа
     operations_sheet.append_row(
         row,
         value_input_option="USER_ENTERED",
     )
 
-    # После добавления обновляем заметку соответствующей ячейки на месячном листе
+    # Обновляем заметку соответствующей ячейки на месячном листе
     update_operation_note(
         date,
         operation_type,
         category,
     )
 
-    # Возвращение ID операции обратно в bot.py
     return operation_id
 
 
-def get_recent_operations(limit=10):
-    """Возвращает последние операции"""
+def get_all_operations():
+    """Возвращает все операции без заголовков."""
 
-    values = operations_sheet.get_all_values()      # Получение всего листа
+    values = operations_sheet.get_all_values()
 
-    # Если кроме заголовков ничего нет, возвращаем пустой список
+    # Если операций нет, возвращаем пустой список
     if len(values) <= 1:
         return []
 
-    rows = values[1:]       # Убираем заголовки
-    rows.reverse()          # Переворачиваем: последние операции показываются первыми
+    return values[1:]
 
-    return rows[:limit]     # Берем только нужное количество операций
+
+def get_recent_operations(limit=10):
+    """Возвращает последние операции."""
+
+    values = operations_sheet.get_all_values()
+
+    if len(values) <= 1:
+        return []
+
+    rows = values[1:]
+    rows.reverse()
+
+    return rows[:limit]
 
 
 def delete_operation(operation_id):
-    """Удаляет операцию и связанное с ней округление"""
+    """Удаляет операцию и связанное с ней округление."""
 
-    # Получаем все строки
     rows = operations_sheet.get_all_values()
 
-    # Пока нужная строка не найдена
     target_row = None
     target_row_index = None
-
-    # Здесь будет ID связанного округления
     linked_operation_id = None
 
-    # Пропускаем заголовки, начинаем со 2-й строки
+    # Ищем нужную операцию, начиная со 2-й строки
     for row_index, row in enumerate(rows[1:], start=2):
         if not row:
             continue
 
-        # Сравниваем ID текущей строки с ID, который хотим удалить
         if str(row[0]) == str(operation_id):
             target_row = row
             target_row_index = row_index
 
-            # Если существует седьмой столбец, получаем ID родительской операции
+            # Если есть связанная операция, запоминаем ее ID
             if len(row) >= 7:
                 linked_operation_id = row[6] or None
 
-            # Нужная строка найдена
             break
 
-    # Если ничего не нашли, возвращаем None
+    # Если операция не найдена, возвращаем None
     if target_row is None:
         return None
 
-    # Преобразование даты строки обратно в объект date
+    # Преобразуем дату строки обратно в объект date
     operation_date = datetime.strptime(
         target_row[1],
         "%d.%m.%Y",
@@ -466,41 +447,38 @@ def delete_operation(operation_id):
     operation_type = target_row[2]
     category = target_row[3]
 
-    operations_sheet.delete_rows(target_row_index)      # Удаление строки с нужным ID
+    # Удаляем строку основной операции
+    operations_sheet.delete_rows(target_row_index)
 
-    # Обновляем заметку ячейки после удаления операции
+    # Обновляем заметку после удаления
     update_operation_note(
         operation_date,
         operation_type,
         category,
     )
 
-    # Ищем округление, связанное с этой операцией
+    # Если удаляем основную операцию, ищем ее связанное округление
     if linked_operation_id is None:
         linked_operation_id = str(operation_id)
 
-    # Получаем таблицу уже после удаления
     rows_after_delete = operations_sheet.get_all_values()
-
-    # Пока связанное округление не найдено
     rounding_to_delete = None
 
     for row_index, row in enumerate(
         rows_after_delete[1:],
         start=2,
     ):
-        # Если в строке нет столбца linked_operation_id, то пропускаем ее
+        # У связанной операции должен быть седьмой столбец
         if len(row) < 7:
             continue
 
-        if str(row[6]) == str(linked_operation_id):     # Если linked_operation_id = ID родительской операции
+        if str(row[6]) == str(linked_operation_id):
             rounding_to_delete = (
                 row_index,
                 row,
             )
             break
 
-    # Если связанная операция найдена, удаляем ее
     if rounding_to_delete is not None:
         rounding_row_index, rounding_row = rounding_to_delete
 
@@ -512,9 +490,7 @@ def delete_operation(operation_id):
         rounding_type = rounding_row[2]
         rounding_category = rounding_row[3]
 
-        operations_sheet.delete_rows(
-            rounding_row_index,
-        )
+        operations_sheet.delete_rows(rounding_row_index)
 
         # Обновляем заметку после удаления округления
         update_operation_note(
@@ -523,11 +499,13 @@ def delete_operation(operation_id):
             rounding_category,
         )
 
-    # Возвращаем удаленную основную строку
     return target_row
 
+
+# Работа с балансами
+
 def get_previous_balance(month_date):
-    """Получает остаток прошлого месяца из B1 нужного месячного листа"""
+    """Получает остаток прошлого месяца из B1 нужного месячного листа."""
 
     month_sheet = get_month_sheet(month_date)
 
@@ -548,7 +526,7 @@ def get_previous_balance(month_date):
 
 
 def get_current_balance(month_date):
-    """Получает текущий остаток из B2 нужного месячного листа"""
+    """Получает текущий остаток из B2 нужного месячного листа."""
 
     month_sheet = get_month_sheet(month_date)
 
@@ -566,18 +544,3 @@ def get_current_balance(month_date):
         )
     except InvalidOperation:
         return Decimal("0")
-
-
-
-def get_all_operations():
-    """Возвращает все операции без заголовков"""
-
-    # Получение всего листа
-    values = operations_sheet.get_all_values()
-
-    # Если операций нет, возращение пустого списка
-    if len(values) <= 1:
-        return []
-
-    # Убираем первую строку с заголовками
-    return values[1:]
