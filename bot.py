@@ -1,11 +1,15 @@
 import os                                                   # Стандартный модуль Python для взаимодействия с ОС, используется для чтения переменных окружения
 import traceback
 from datetime import timedelta, datetime, time as dt_time   # Работает с промежутком времени, время и дата
-from zoneinfo import ZoneInfo                               # Работа с часовыми поясами
 from decimal import Decimal, InvalidOperation, ROUND_UP     # Для корректных финансовых подсчетов, проверка на число, округление наверх
 from collections import defaultdict                         # Специальный словарь (не выдает ошибку при отсутствующем ключе, а создает его просто)
 
-from dotenv import load_dotenv  # Библиотека для загрузки переменных из .env в переменные окружения ОС
+from config import (
+    ALLOWED_USER_ID,
+    BOT_TOKEN,
+    MOSCOW_TZ,
+    WEBHOOK_SECRET,
+)
 
 # Основные классы Телеграм
 from telegram import (
@@ -43,15 +47,6 @@ from google_sheets import (
     set_category_plan,
     get_category_plans,
 )
-
-MOSCOW_TZ = ZoneInfo("Europe/Moscow")   # Определение часового пояса Москвы, важно для облачного сервиса, так как на нем может быть другой часовой пояс
-
-load_dotenv()   # Загружаем переменные из .env
-
-# Получаем секретные и конфигурационные значения из переменных окружения
-BOT_TOKEN = os.getenv("BOT_TOKEN")
-ALLOWED_USER_ID = int(os.getenv("ALLOWED_USER_ID"))
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 
 CATEGORY, DATE_SELECT, AMOUNT, COMMENT, ROUNDING, CONFIRM = range(6)
 
