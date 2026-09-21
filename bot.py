@@ -507,68 +507,69 @@ async def planning_action(
 
         return PLAN_VIEW_TYPE
 
-    elif action == "setup":
-        await query.message.edit_text(
-            "Настройка планов\n\n"
-            "Что хочешь сделать?",
-            reply_markup=InlineKeyboardMarkup(
-                [
-                    [
-                        InlineKeyboardButton(
-                            "Настроить все планы",
-                            callback_data="plan_setup:all",
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            "Настроить один план",
-                            callback_data="plan_setup:one",
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            "Назад",
-                            callback_data="plan_setup:back",
-                        )
-                    ],
-                ]
-            ),
-        )
 
-    elif action == "forecast":
-        await show_expense_forecast(query.message)
-        return PLAN_FORECAST
+    elif action == "setup":
+
+        await query.message.edit_text(
+
+            "Настройка планов\n\n"
+
+            "Что хочешь сделать?",
+
+            reply_markup=InlineKeyboardMarkup(
+
+                [
+
+                    [
+
+                        InlineKeyboardButton(
+
+                            "Настроить все планы",
+
+                            callback_data="plan_setup:all",
+
+                        )
+
+                    ],
+
+                    [
+
+                        InlineKeyboardButton(
+
+                            "Настроить один план",
+
+                            callback_data="plan_setup:one",
+
+                        )
+
+                    ],
+
+                    [
+
+                        InlineKeyboardButton(
+
+                            "Назад",
+
+                            callback_data="plan_setup:back",
+
+                        )
+
+                    ],
+
+                ]
+
+            ),
+
+        )
 
         return PLAN_SETUP
 
-    if action == "edit":
-        keyboard = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        "Доходы",
-                        callback_data="edit_plan_type:income",
-                    ),
-                    InlineKeyboardButton(
-                        "Расходы",
-                        callback_data="edit_plan_type:expense",
-                    ),
-                ],
-                [
-                    InlineKeyboardButton(
-                        "Назад",
-                        callback_data="planning_menu:back",
-                    )
-                ],
-            ]
-        )
 
-        await query.message.edit_text(
-            "План какой группы изменить?",
-            reply_markup=keyboard,
-        )
+    elif action == "forecast":
 
-        return EDIT_PLAN_TYPE
+        await show_expense_forecast(query.message)
+
+        return PLAN_FORECAST
 
     return PLANNING_MENU
 
@@ -2312,6 +2313,10 @@ def main():
                     pattern="^plan_type:",
                 ),
                 CallbackQueryHandler(
+                    plan_setup_action,
+                    pattern="^plan_setup:",
+                ),
+                CallbackQueryHandler(
                     planning_action,
                     pattern="^planning_menu:",
                 ),
@@ -2342,6 +2347,10 @@ def main():
                 CallbackQueryHandler(
                     edit_plan_type_selected,
                     pattern="^edit_plan_type:",
+                ),
+                CallbackQueryHandler(
+                    plan_setup_action,
+                    pattern="^plan_setup:",
                 ),
                 CallbackQueryHandler(
                     planning_action,
