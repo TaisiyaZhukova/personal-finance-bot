@@ -63,6 +63,7 @@ PLAN_AMOUNT = 9
 EDIT_PLAN_TYPE = 10
 EDIT_PLAN_CATEGORY = 11
 EDIT_PLAN_AMOUNT = 12
+PLAN_VIEW_TYPE = 13
 
 # Буквально создать функцию, которая получает update и возвращает True или False
 def is_allowed(update: Update) -> bool:
@@ -97,91 +98,150 @@ def cancel_keyboard():
         resize_keyboard=True,
     )
 
-async def show_plans(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Показывает планы текущего месяца."""
+def make_progress_bar(percent, length=20):
+    """Создает визуальную шкалу выполнения плана."""
 
-    query = update.callback_query
+    filled = min(int(percent / 100 * length), length)
+    empty = length - filled
+
+    return "█" * filled + "░" * empty
+
+async def show_plan_progress(
+    message,
+    operation_type,
+):
+    """Показывает выполнение планов по выбранной группе."""
+
     today = datetime.now(MOSCOW_TZ).date()
 
-    try:
-        income_categories = get_categories("Доход")
-        expense_categories = get_categories("Расход")
+    # Получаем все планы выбранной группы одним запросом
+    plans = get_category_plans(
+        today,
+        operation_type,
+    )
 
-        income_plans = get_category_plans(
-            today,
-            "Доход",
-        )
+    # Получаем все операции одним запросом
+    operations = get_all_operations()
 
-        expense_plans = get_category_plans(
-            today,
-            "Расход",
-        )
+    # Здесь будем хранить фактические суммы по категориям
+    actuals = defaultdict(Decimal)
 
-        lines = [
-            f"Планы на {today.strftime('%m.%Y')}",
+    # Начало текущего месяца
+    month_start = today.replace(day=1)
+
+    # Проходим по всем операциям
+    for row in operations:
+        if len(row) < 6:
+            continue
+
+        operation_date = row[1]
+        row_operation_type = row[2]
+        category = row[3]
+        amount = row[4]
+
+        try:
+            operation_date = datetime.strptime(
+                operation_date,
+                "%d.%m.%Y",
+            ).date()
+
+            amount = Decimal(
+                str(amount).replace(",", ".").replace(" ", "")
+            )
+
+        except (ValueError, InvalidOperation):
+            continue
+
+        # Берем только операции текущего месяца
+        if not month_start <= operation_date <= today:
+            continue
+
+        # Берем только доходы или расходы выбранного типа
+        if row_operation_type != operation_type:
+            continue
+
+        actuals[category] += amount
+
+    # Формируем заголовок
+    emoji = "📈" if operation_type == "Доход" else "📉"
+
+    lines = [
+        f"{emoji} Планы {operation_type.lower()}",
+        f"Месяц: {today.strftime('%m.%Y')}",
+        "",
+    ]
+
+    total_plan = Decimal("0")
+    total_actual = Decimal("0")
+
+    # Показываем только категории, у которых есть план
+    for category, plan in plans.items():
+
+        plan = Decimal(str(plan))
+
+        if plan <= 0:
+            continue
+
+        actual = actuals[category]
+
+        percent = actual / plan * Decimal("100")
+
+        bar = make_progress_bar(float(percent))
+
+        lines.extend([
+            f"{category}",
+            f"{bar} {percent:.0f}%",
+            f"{actual} / {plan} ₽",
             "",
-            "Доходы:",
+        ])
+
+        total_plan += plan
+        total_actual += actual
+
+    # Если ни одного плана нет
+    if total_plan == 0:
+        lines.extend([
+            "Планов пока нет.",
+            "",
+            "Настрой план хотя бы для одной категории.",
+        ])
+
+    else:
+        total_percent = (
+            total_actual / total_plan * Decimal("100")
+        )
+
+        lines.extend([
+            "Итого:",
+            f"{total_actual} / {total_plan} ₽",
+            f"{total_percent:.0f}%",
+        ])
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Доходы",
+                    callback_data="plan_view_type:income",
+                ),
+                InlineKeyboardButton(
+                    "Расходы",
+                    callback_data="plan_view_type:expense",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="plan_view:back",
+                )
+            ],
         ]
+    )
 
-        for category in income_categories:
-            plan = income_plans.get(
-                category,
-                Decimal("0"),
-            )
-
-            lines.append(
-                f"• {category}: {plan} ₽"
-            )
-
-        total_income_plan = get_total_plan(
-            today,
-            "Доход",
-        )
-
-        lines.extend([
-            "",
-            f"Общий план доходов: {total_income_plan} ₽",
-            "",
-            "Расходы:",
-        ])
-
-        for category in expense_categories:
-            plan = expense_plans.get(
-                category,
-                Decimal("0"),
-            )
-
-            lines.append(
-                f"• {category}: {plan} ₽"
-            )
-
-        total_expense_plan = get_total_plan(
-            today,
-            "Расход",
-        )
-
-        lines.extend([
-            "",
-            f"Общий план расходов: {total_expense_plan} ₽",
-        ])
-
-        await query.message.edit_text(
-            "\n".join(lines),
-            reply_markup=planning_keyboard(),
-        )
-
-    except Exception as error:
-        print("ОШИБКА ПРИ ПОКАЗЕ ПЛАНОВ:")
-        traceback.print_exc()
-
-        await query.message.edit_text(
-            "Не удалось показать планы.\n\n"
-            f"Ошибка: {error}",
-            reply_markup=planning_keyboard(),
-        )
+    await message.edit_text(
+        "\n".join(lines),
+        reply_markup=keyboard,
+    )
 
 async def start_planning(
     update: Update,
@@ -243,8 +303,33 @@ async def planning_action(
         return ConversationHandler.END
 
     if action == "view":
-        await show_plans(update, context)
-        return PLANNING_MENU
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Доходы",
+                        callback_data="plan_view_type:income",
+                    ),
+                    InlineKeyboardButton(
+                        "Расходы",
+                        callback_data="plan_view_type:expense",
+                    ),
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Назад",
+                        callback_data="plan_view:back",
+                    )
+                ],
+            ]
+        )
+
+        await query.message.edit_text(
+            "Что хочешь посмотреть?",
+            reply_markup=keyboard,
+        )
+
+        return PLAN_VIEW_TYPE
 
     if action == "setup":
         keyboard = InlineKeyboardMarkup(
@@ -303,6 +388,44 @@ async def planning_action(
         )
 
         return EDIT_PLAN_TYPE
+
+    return PLANNING_MENU
+
+async def plan_view_type_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор группы для просмотра планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    value = query.data.split(":", 1)[1]
+
+    if value == "income":
+        operation_type = "Доход"
+    else:
+        operation_type = "Расход"
+
+    return await show_plan_progress(
+        query.message,
+        operation_type,
+    )
+
+async def plan_view_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает в меню планирования."""
+
+    query = update.callback_query
+    await query.answer()
+
+    await query.message.edit_text(
+        "Планирование\n\n"
+        "Что хочешь сделать?",
+        reply_markup=planning_keyboard(),
+    )
 
     return PLANNING_MENU
 
@@ -1950,6 +2073,17 @@ def main():
                 CallbackQueryHandler(
                     planning_action,
                     pattern="^planning:",
+                ),
+            ],
+
+            PLAN_VIEW_TYPE: [
+                CallbackQueryHandler(
+                    plan_view_type_selected,
+                    pattern="^plan_view_type:",
+                ),
+                CallbackQueryHandler(
+                    plan_view_back,
+                    pattern="^plan_view:back$",
                 ),
             ],
 
