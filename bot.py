@@ -42,6 +42,7 @@ from google_sheets import (
     get_category_plan,
     set_category_plan,
     get_total_plan,
+    get_category_plans,
 )
 
 MOSCOW_TZ = ZoneInfo("Europe/Moscow")   # Определение часового пояса Москвы, важно для облачного сервиса, так как на нем может быть другой часовой пояс
@@ -109,6 +110,16 @@ async def show_plans(
         income_categories = get_categories("Доход")
         expense_categories = get_categories("Расход")
 
+        income_plans = get_category_plans(
+            today,
+            "Доход",
+        )
+
+        expense_plans = get_category_plans(
+            today,
+            "Расход",
+        )
+
         lines = [
             f"Планы на {today.strftime('%m.%Y')}",
             "",
@@ -116,10 +127,9 @@ async def show_plans(
         ]
 
         for category in income_categories:
-            plan = get_category_plan(
-                today,
-                "Доход",
+            plan = income_plans.get(
                 category,
+                Decimal("0"),
             )
 
             lines.append(
@@ -139,10 +149,9 @@ async def show_plans(
         ])
 
         for category in expense_categories:
-            plan = get_category_plan(
-                today,
-                "Расход",
+            plan = expense_plans.get(
                 category,
+                Decimal("0"),
             )
 
             lines.append(
