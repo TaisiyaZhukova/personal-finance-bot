@@ -101,9 +101,6 @@ async def show_plans(
 ):
     """Показывает планы текущего месяца"""
 
-    query = update.callback_query
-    await query.answer()
-
     today = datetime.now(MOSCOW_TZ).date()
 
     income_categories = get_categories("Доход")
@@ -183,6 +180,22 @@ async def start_planning(
 
     return PLANNING_MENU
 
+async def cancel_planning(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Отменяет настройку планов"""
+
+    context.user_data.clear()
+
+    await update.message.reply_text(
+        "Настройка планов отменена.\n\n"
+        "Что ещё?",
+        reply_markup=main_keyboard(),
+    )
+
+    return ConversationHandler.END
+
 async def planning_action(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -208,9 +221,7 @@ async def planning_action(
         return ConversationHandler.END
 
     if action == "view":
-        # Пока просто показываем планы текущего месяца
         await show_plans(update, context)
-
         return PLANNING_MENU
 
     if action == "setup":
@@ -285,7 +296,7 @@ async def show_next_plan_category(
     categories = get_categories(operation_type)
 
     if index >= len(categories):
-        await update.callback_query.message.edit_text(
+        await update.effective_message.edit_text(
             "Настройка планов закончена.\n\n"
             "Что хочешь сделать?",
             reply_markup=planning_keyboard(),
@@ -327,10 +338,16 @@ async def show_next_plan_category(
                     callback_data="plan_category:finish",
                 ),
             ],
+            [
+                InlineKeyboardButton(
+                    "Назад",
+                    callback_data="plan_category:back",
+                ),
+            ],
         ]
     )
 
-    await update.callback_query.message.edit_text(
+    await update.effective_message.edit_text(
         f"{operation_type}\n\n"
         f"Категория: {category}\n"
         f"Текущий план: {current_plan} ₽\n\n"
@@ -351,13 +368,6 @@ async def plan_type_selected(
 
     value = query.data.split(":", 1)[1]
 
-    print(
-        "PLAN TYPE CALLBACK:",
-        query.data,
-        "STATE:",
-        context.user_data,
-    )
-
     if value == "income":
         context.user_data["plan_operation_type"] = "Доход"
     else:
@@ -365,7 +375,10 @@ async def plan_type_selected(
 
     context.user_data["plan_index"] = 0
 
-    return await show_next_plan_category(update, context)
+    return await show_next_plan_category(
+        update,
+        context,
+    )
 
 async def plan_category_action(
     update: Update,
@@ -438,11 +451,41 @@ async def plan_category_action(
 
     if action == "finish":
         await query.message.edit_text(
-            "Настройка планов завершена.",
+            "Настройка планов завершена.\n\n"
+            "Что хочешь сделать?",
             reply_markup=planning_keyboard(),
         )
 
         return PLANNING_MENU
+
+    if action == "back":
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Доходы",
+                        callback_data="plan_type:income",
+                    ),
+                    InlineKeyboardButton(
+                        "Расходы",
+                        callback_data="plan_type:expense",
+                    ),
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Назад",
+                        callback_data="planning_menu:back",
+                    )
+                ],
+            ]
+        )
+
+        await query.message.edit_text(
+            "Какие планы настроить?",
+            reply_markup=keyboard,
+        )
+
+        return PLAN_TYPE
 
     return PLAN_CATEGORY_ACTION
 
@@ -459,6 +502,8 @@ async def plan_amount_entered(
             "Настройка отменена.",
             reply_markup=planning_keyboard(),
         )
+
+        context.user_data.clear()
 
         return PLANNING_MENU
 
@@ -1782,24 +1827,15 @@ def main():
 
     # Строю объект Telegram-приложения
     application = (
-        # Цепочка методов
         Application.builder()
-
-        # Передача Telegram Bot API токен
         .token(BOT_TOKEN)
-
         .concurrent_updates(False)
-
-        # Тайм-ауты обычных HTTP-запросов
         .connect_timeout(30)
         .read_timeout(30)
         .write_timeout(30)
-
-        # Тайм-ауты для long polling-запросов getUpdates
         .get_updates_connect_timeout(30)
         .get_updates_read_timeout(30)
-
-        .build()    # Конфигурация закончена, создаем объект
+        .build()
     )
 
     # Создание машины состояний для сценария добавления операции
@@ -1821,28 +1857,24 @@ def main():
         ],
         # Что делать, когда бот находится в определенном состоянии
         states={
-            # Ожидание нажатия кнопки категории
             CATEGORY: [
-                # Если callback начинается с category:, то вызвать category_selected
                 CallbackQueryHandler(
                     category_selected,
                     pattern="^category:",
                 ),
             ],
+
             DATE_SELECT: [
-                # Для сегодня, вчера, Другая дата
                 CallbackQueryHandler(
                     date_selected,
                     pattern="^date:",
                 ),
-                # Для ручного ввода даты
                 MessageHandler(
-                    filters.TEXT & ~filters.COMMAND,    # Сообщение является текстом И НЕ является командой
+                    filters.TEXT & ~filters.COMMAND,
                     custom_date,
                 ),
             ],
 
-            # В этом состоянии ждем текстовую сумму
             AMOUNT: [
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
@@ -1850,7 +1882,6 @@ def main():
                 ),
             ],
 
-            # Ждем комментарий
             COMMENT: [
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
@@ -1858,7 +1889,6 @@ def main():
                 ),
             ],
 
-            # Ждем нажатия одной из кнопок confirm:*
             CONFIRM: [
                 CallbackQueryHandler(
                     confirmation,
@@ -1866,7 +1896,6 @@ def main():
                 ),
             ],
 
-            # Ждем callback вида rounding:yes или rounding:no
             ROUNDING: [
                 CallbackQueryHandler(
                     rounding_callback,
@@ -1874,7 +1903,7 @@ def main():
                 ),
             ],
 
-            # Планирование
+            # Главное меню планирования
             PLANNING_MENU: [
                 CallbackQueryHandler(
                     planning_action,
@@ -1882,6 +1911,7 @@ def main():
                 ),
             ],
 
+            # Выбор доходов или расходов
             PLAN_TYPE: [
                 CallbackQueryHandler(
                     plan_type_selected,
@@ -1893,6 +1923,7 @@ def main():
                 ),
             ],
 
+            # Действие с конкретной категорией
             PLAN_CATEGORY_ACTION: [
                 CallbackQueryHandler(
                     plan_category_action,
@@ -1900,17 +1931,19 @@ def main():
                 ),
             ],
 
+            # Ввод суммы плана
             PLAN_AMOUNT: [
-                MessageHandler(
-                    filters.TEXT & ~filters.COMMAND,
-                    plan_amount_entered,
-                ),
                 CallbackQueryHandler(
                     plan_amount_back,
                     pattern="^plan_amount:back$",
                 ),
+                MessageHandler(
+                    filters.TEXT & ~filters.COMMAND,
+                    plan_amount_entered,
+                ),
             ],
 
+            # Выбор группы для изменения одного плана
             EDIT_PLAN_TYPE: [
                 CallbackQueryHandler(
                     edit_plan_type_selected,
@@ -1922,6 +1955,7 @@ def main():
                 ),
             ],
 
+            # Выбор категории
             EDIT_PLAN_CATEGORY: [
                 CallbackQueryHandler(
                     edit_plan_category_selected,
@@ -1933,14 +1967,15 @@ def main():
                 ),
             ],
 
+            # Ввод нового плана
             EDIT_PLAN_AMOUNT: [
-                MessageHandler(
-                    filters.TEXT & ~filters.COMMAND,
-                    edit_plan_amount_entered,
-                ),
                 CallbackQueryHandler(
                     edit_plan_amount_back,
                     pattern="^edit_plan_amount:back$",
+                ),
+                MessageHandler(
+                    filters.TEXT & ~filters.COMMAND,
+                    edit_plan_amount_entered,
                 ),
             ],
         },
@@ -1949,7 +1984,7 @@ def main():
         fallbacks=[
             MessageHandler(
                 filters.Regex("^❌ Отменить$"),
-                cancel_operation,
+                cancel_planning,
             ),
         ],
     )
@@ -2021,13 +2056,13 @@ def main():
     )
 
     async def error_handler(
-        update: object,
-        context: ContextTypes.DEFAULT_TYPE,
+            update: object,
+            context: ContextTypes.DEFAULT_TYPE,
     ):
-        print(
-            "ОШИБКА ОБРАБОТКИ UPDATE:",
-            context.error,
-        )
+        print("=" * 60)
+        print("ОШИБКА ОБРАБОТКИ UPDATE")
+        print(context.error)
+        print("=" * 60)
 
     application.add_error_handler(error_handler)
 
