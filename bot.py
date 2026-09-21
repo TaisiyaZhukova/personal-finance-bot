@@ -382,18 +382,23 @@ async def start_planning(
         reply_markup=planning_keyboard(),
     )
 
+    await update.message.reply_text(
+        "Можешь отменить планирование в любой момент.",
+        reply_markup=cancel_keyboard(),
+    )
+
     return PLANNING_MENU
 
-async def cancel_planning(
+async def cancel_conversation(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Отменяет настройку планов"""
+    """Завершает текущий сценарий и возвращает главное меню."""
 
     context.user_data.clear()
 
     await update.message.reply_text(
-        "Настройка планов отменена.\n\n"
+        "Действие отменено.\n\n"
         "Что ещё?",
         reply_markup=main_keyboard(),
     )
@@ -2417,7 +2422,7 @@ def main():
         fallbacks=[
             MessageHandler(
                 filters.Regex("^❌ Отменить$"),
-                cancel_planning,
+                cancel_conversation,
             ),
         ],
     )
