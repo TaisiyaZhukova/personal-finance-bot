@@ -365,6 +365,11 @@ async def plan_setup_back(
 
     return PLAN_SETUP
 
+def format_money(amount):
+    """Форматирует денежную сумму для отображения."""
+
+    return f"{amount:,.2f}".replace(",", " ").replace(".", ",")
+
 async def start_planning(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -410,6 +415,23 @@ async def show_expense_forecast(message):
 
     today = datetime.now(MOSCOW_TZ).date()
     month_start = today.replace(day=1)
+
+    months = [
+        "Январь",
+        "Февраль",
+        "Март",
+        "Апрель",
+        "Май",
+        "Июнь",
+        "Июль",
+        "Август",
+        "Сентябрь",
+        "Октябрь",
+        "Ноябрь",
+        "Декабрь",
+    ]
+
+    month_name = months[today.month - 1]
 
     operations = get_all_operations()
 
@@ -469,16 +491,13 @@ async def show_expense_forecast(message):
 
     text = (
         "📊 Прогноз расходов\n\n"
-        f"{today.strftime('%B %Y')}\n\n"
-        f"Потрачено: {total_expenses:.2f} ₽\n"
-        f"Прошло дней: {days_passed}\n\n"
-        f"Средний расход в день:\n"
-        f"{average_per_day:.2f} ₽\n\n"
-        f"Осталось дней: {days_left}\n\n"
-        f"Прогноз до конца месяца:\n"
-        f"{forecast_remaining:.2f} ₽\n\n"
-        f"Ожидаемые расходы за месяц:\n"
-        f"{expected_month_expenses:.2f} ₽"
+        f"{month_name} {today.year}\n\n"
+        "К концу месяца\n"
+        f"≈ {format_money(expected_month_expenses)} ₽\n\n"
+        f"Уже потрачено: {format_money(total_expenses)} ₽\n"
+        f"Осталось по прогнозу: {format_money(forecast_remaining)} ₽\n\n"
+        f"Средний расход: {format_money(average_per_day)} ₽ в день\n"
+        f"{days_passed} день прошло · {days_left} дней осталось"
     )
 
     keyboard = InlineKeyboardMarkup(
