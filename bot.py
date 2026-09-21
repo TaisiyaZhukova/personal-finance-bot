@@ -327,6 +327,44 @@ async def plan_setup_action(
 
         return PLANNING_MENU
 
+async def plan_setup_back(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает в меню настройки планов."""
+
+    query = update.callback_query
+    await query.answer()
+
+    await query.message.edit_text(
+        "Настройка планов\n\n"
+        "Что хочешь сделать?",
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "Настроить все планы",
+                        callback_data="plan_setup:all",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Настроить один план",
+                        callback_data="plan_setup:one",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Назад",
+                        callback_data="plan_setup:back",
+                    )
+                ],
+            ]
+        ),
+    )
+
+    return PLAN_SETUP
+
 async def start_planning(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -843,7 +881,7 @@ async def plan_category_action(
                 [
                     InlineKeyboardButton(
                         "Назад",
-                        callback_data="planning_menu:back",
+                        callback_data="plan_setup:back",
                     )
                 ],
             ]
@@ -1042,7 +1080,7 @@ async def edit_plan_back(
             [
                 InlineKeyboardButton(
                     "Назад",
-                    callback_data="planning_menu:back",
+                    callback_data="plan_setup:back",
                 )
             ],
         ]
@@ -2313,12 +2351,8 @@ def main():
                     pattern="^plan_type:",
                 ),
                 CallbackQueryHandler(
-                    plan_setup_action,
-                    pattern="^plan_setup:",
-                ),
-                CallbackQueryHandler(
-                    planning_action,
-                    pattern="^planning_menu:",
+                    plan_setup_back,
+                    pattern="^plan_setup:back$",
                 ),
             ],
 
@@ -2349,12 +2383,8 @@ def main():
                     pattern="^edit_plan_type:",
                 ),
                 CallbackQueryHandler(
-                    plan_setup_action,
-                    pattern="^plan_setup:",
-                ),
-                CallbackQueryHandler(
-                    planning_action,
-                    pattern="^planning_menu:",
+                    plan_setup_back,
+                    pattern="^plan_setup:back$",
                 ),
             ],
 
