@@ -349,6 +349,162 @@ async def show_plan_progress(
         reply_markup=keyboard,
     )
 
+def get_expense_plan_warnings(
+    operation_date,
+    new_expenses,
+):
+    """Проверяет планы расходов после добавления новых расходов."""
+
+    plans = get_category_plans(
+        operation_date,
+        "Расход",
+    )
+
+    if not plans or not new_expenses:
+        return []
+
+    operations = get_all_operations()
+
+    month_start = operation_date.replace(day=1)
+
+    actuals = defaultdict(Decimal)
+
+    # Считаем расходы по категориям за текущий месяц
+    for row in operations:
+        if len(row) < 6:
+            continue
+
+        row_date = row[1]
+        operation_type = row[2]
+        category = row[3]
+        amount = row[4]
+
+        try:
+            row_date = datetime.strptime(
+                row_date,
+                "%d.%m.%Y",
+            ).date()
+
+            amount = Decimal(
+                str(amount).replace(",", ".").replace(" ", "")
+            )
+
+        except (ValueError, InvalidOperation):
+            continue
+
+        if not month_start <= row_date <= operation_date:
+            continue
+
+        if operation_type != "Расход":
+            continue
+
+        actuals[category] += amount
+
+    warnings = []
+
+    # Проверяем только те категории,
+    # по которым только что был добавлен расход
+    for category, new_amount in new_expenses.items():
+
+        plan_value = plans.get(category)
+
+        if plan_value is None:
+            continue
+
+        try:
+            plan = Decimal(
+                str(plan_value).replace(",", ".").replace(" ", "")
+            )
+        except InvalidOperation:
+            continue
+
+        if plan <= 0:
+            continue
+
+        current_actual = actuals[category]
+
+        # Расходы до текущей операции
+        previous_actual = current_actual - new_amount
+
+        current_percent = (
+            current_actual / plan * Decimal("100")
+        )
+
+        previous_percent = (
+            previous_actual / plan * Decimal("100")
+        )
+
+        # После 100% предупреждаем каждый раз
+        if current_actual > plan:
+            bar = make_progress_bar(
+                100,
+            )
+
+            warnings.append(
+                "🚨 План превышен\n\n"
+                f"{category}\n"
+                f"{bar} {current_percent:.0f}%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽\n\n"
+                f"Превышение: "
+                f"{format_money(current_actual - plan)} ₽"
+            )
+
+        # 100% — только в момент достижения
+        elif (
+            current_actual >= plan
+            and previous_actual < plan
+        ):
+            bar = make_progress_bar(100)
+
+            warnings.append(
+                "🔴 План исчерпан\n\n"
+                f"{category}\n"
+                f"{bar} 100%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽"
+            )
+
+        # 90% — только при переходе через порог
+        elif (
+            current_percent >= Decimal("90")
+            and previous_percent < Decimal("90")
+        ):
+            bar = make_progress_bar(
+                float(current_percent),
+            )
+
+            warnings.append(
+                "⚠️ Ты близко к лимиту\n\n"
+                f"{category}\n"
+                f"{bar} {current_percent:.0f}%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽\n\n"
+                f"Осталось: "
+                f"{format_money(plan - current_actual)} ₽"
+            )
+
+        # 70% — только при переходе через порог
+        elif (
+            current_percent >= Decimal("70")
+            and previous_percent < Decimal("70")
+        ):
+            bar = make_progress_bar(
+                float(current_percent),
+            )
+
+            warnings.append(
+                "⚠️ План расходов достиг 70%\n\n"
+                f"{category}\n"
+                f"{bar} {current_percent:.0f}%\n"
+                f"{format_money(current_actual)} / "
+                f"{format_money(plan)} ₽\n\n"
+                f"Осталось: "
+                f"{format_money(plan - current_actual)} ₽"
+            )
+
+    return warnings
+
 async def plan_setup_action(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -1902,6 +2058,23 @@ async def confirmation(
 
     operation_type = context.user_data["operation_type"]
     amount = context.user_data["amount"]
+    category = context.user_data["category"]
+    operation_date = context.user_data["date"]
+
+    warnings = []
+
+    if operation_type == "Расход":
+        new_expenses = defaultdict(Decimal)
+
+        new_expenses[category] += amount
+
+        if rounding_amount > 0:
+            new_expenses["Капитал"] += rounding_amount
+
+        warnings = get_expense_plan_warnings(
+            operation_date,
+            new_expenses,
+        )
 
     # После сохранения даем возможность пользователю сразу отменить созданную операцию
     keyboard = InlineKeyboardMarkup(
@@ -1936,6 +2109,12 @@ async def confirmation(
         result_text,
         reply_markup=keyboard,
     )
+
+    if warnings:
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            text="\n\n".join(warnings),
+        )
 
     await query.message.reply_text(
         "Что ещё?",
