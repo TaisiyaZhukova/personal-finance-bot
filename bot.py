@@ -834,7 +834,7 @@ async def statistics_selected(
     operations = get_all_operations()
 
     # Получение текущего баланса
-    current_balance = get_current_balance()
+    current_balance = get_current_balance(today)
 
     # Создание начальных значений для подсчетов
     total_income = Decimal("0")     # Доходы
@@ -889,16 +889,16 @@ async def statistics_selected(
                 total_expenses += amount
                 categories[category] += amount  # Накапливает расходы по категориям
 
-    # Начально значение остатка прошлого месяца
     previous_balance = Decimal("0")
+    period_end_balance = Decimal("0")
 
-    # Для статистики месяца нам нужен остаток прошлого месяца
-    if period in ("month", "last_month"):
-        previous_balance = get_previous_balance()
+    if period == "month":
+        # B1 текущего месяца — остаток, с которого начался месяц
+        previous_balance = get_previous_balance(today)
 
-    # Для сегодня и недели берём фактический текущий баланс и показываем его как доступную сумму на счёте
-    if period in ("today", "week"):
-        available_balance = current_balance
+    elif period == "last_month":
+        # Для прошлого месяца нужен его B2 — остаток на конец месяца
+        period_end_balance = get_current_balance(start)
 
     # Сборка сообщения статистики, как список отдельных строк
     lines = [
@@ -939,7 +939,7 @@ async def statistics_selected(
         )
     else:
         lines.append(
-            f"Остаток на конец месяца: {previous_balance} ₽"
+            f"Остаток на конец месяца: {period_end_balance} ₽"
         )
 
     await query.message.delete()
