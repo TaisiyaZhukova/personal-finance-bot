@@ -77,19 +77,115 @@ def is_allowed(update: Update) -> bool:
 
 
 def main_keyboard():
-    """Создает и возвращает главное меню"""
+    """Создает и возвращает главное меню."""
 
-    # Каждый внутренний список - это отдельная строка клавиатуры
     keyboard = [
-        ["➖ Расход", "💰 Доход"],
-        ["📊 Статистика", "📋 Последние операции"],
-        ["📅 Планирование"],
+        ["💸 Операции", "📊 Аналитика"],
+        ["📅 Планирование", "🏦 Капитал"],
     ]
 
-    # Создаем объект клавиатуры ТГ
     return ReplyKeyboardMarkup(
         keyboard,
         resize_keyboard=True,
+    )
+
+def operations_keyboard():
+    """Создает меню операций."""
+
+    keyboard = [
+        ["➖ Расход", "💰 Доход"],
+        ["⬅️ Назад"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+    )
+
+def analytics_keyboard():
+    """Создает меню аналитики."""
+
+    keyboard = [
+        ["📊 Статистика", "📋 Последние операции"],
+        ["⬅️ Назад"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+    )
+
+async def open_analytics(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Открывает раздел аналитики."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "Аналитика\n\n"
+        "Что хочешь посмотреть?",
+        reply_markup=analytics_keyboard(),
+    )
+
+def capital_keyboard():
+    """Создает меню раздела капитала."""
+
+    keyboard = [
+        ["⬅️ Назад"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+    )
+
+async def open_capital(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Открывает раздел капитала."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "🏦 Капитал\n\n"
+        "Раздел пока пуст.\n\n"
+        "Здесь позже появятся цели накоплений,\n"
+        "прогресс накоплений и история.",
+        reply_markup=capital_keyboard(),
+    )
+
+async def open_operations(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Открывает раздел операций."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "Операции\n\n"
+        "Что хочешь добавить?",
+        reply_markup=operations_keyboard(),
+    )
+
+async def back_to_main(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Возвращает в главное меню."""
+
+    if not is_allowed(update):
+        return
+
+    await update.message.reply_text(
+        "Что хочешь сделать?",
+        reply_markup=main_keyboard(),
     )
 
 def cancel_keyboard():
@@ -2454,6 +2550,34 @@ def main():
     # Добавляем машину состояний
     application.add_handler(
         conversation_handler
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.Regex("^💸 Операции$"),
+            open_operations,
+        )
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.Regex("^📊 Аналитика$"),
+            open_analytics,
+        )
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.Regex("^🏦 Капитал$"),
+            open_capital,
+        )
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.Regex("^⬅️ Назад$"),
+            back_to_main,
+        )
     )
 
     # Отдельный сценарий: просмотр последних операций
