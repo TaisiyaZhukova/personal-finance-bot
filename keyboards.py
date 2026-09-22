@@ -11,6 +11,18 @@ from telegram import (
     ReplyKeyboardMarkup,
 )
 
+def cancel_only_keyboard():
+    """Создает клавиатуру только с кнопкой отмены."""
+
+    keyboard = [
+        ["❌ Отменить"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+    )
+
 def impulsive_keyboard():
     """Создает клавиатуру для ответа об импульсивности."""
 

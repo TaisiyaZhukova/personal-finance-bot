@@ -36,6 +36,7 @@ from keyboards import (
     main_keyboard,
     impulsive_keyboard,
     impulsive_reason_keyboard,
+    cancel_only_keyboard,
 )
 from states import (
     CATEGORY,
@@ -345,7 +346,7 @@ async def comment_entered(
 
     await update.message.reply_text(
         "Принято.",
-        reply_markup=ReplyKeyboardRemove(),
+        reply_markup=cancel_only_keyboard(),
     )
 
     # Для расходов проверяем, нужно ли спрашивать про импульсивность
