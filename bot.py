@@ -11,6 +11,25 @@ from config import (
     WEBHOOK_SECRET,
 )
 
+from states import (
+    CATEGORY,
+    DATE_SELECT,
+    AMOUNT,
+    COMMENT,
+    ROUNDING,
+    CONFIRM,
+    PLANNING_MENU,
+    PLAN_TYPE,
+    PLAN_CATEGORY_ACTION,
+    PLAN_AMOUNT,
+    EDIT_PLAN_TYPE,
+    EDIT_PLAN_CATEGORY,
+    EDIT_PLAN_AMOUNT,
+    PLAN_VIEW_TYPE,
+    PLAN_SETUP,
+    PLAN_FORECAST,
+)
+
 # Основные классы Телеграм
 from telegram import (
     Update,                 # Входящее событие от ТГ
@@ -47,22 +66,6 @@ from google_sheets import (
     set_category_plan,
     get_category_plans,
 )
-
-CATEGORY, DATE_SELECT, AMOUNT, COMMENT, ROUNDING, CONFIRM = range(6)
-
-PLANNING_MENU = 6
-PLAN_TYPE = 7
-PLAN_CATEGORY_ACTION = 8
-PLAN_AMOUNT = 9
-EDIT_PLAN_TYPE = 10
-EDIT_PLAN_CATEGORY = 11
-EDIT_PLAN_AMOUNT = 12
-PLAN_VIEW_TYPE = 13
-PLAN_SETUP = 14
-PLAN_FORECAST = 15
-
-# Общие функции и клавиатуры
-
 
 def is_allowed(update: Update) -> bool:
     """Проверяет, что ботом пользуется разрешённый пользователь."""
