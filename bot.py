@@ -223,12 +223,8 @@ def main():
 
     application.job_queue.run_daily(
         send_weekly_report,
-        time=dt_time(
-            hour=20,
-            minute=0,
-            tzinfo=MOSCOW_TZ,
-        ),
-        days=(0,),
+        time=dt_time(hour=21, minute=25, tzinfo=MOSCOW_TZ),
+        days=(2,),
         name="weekly_report",
     )
 
