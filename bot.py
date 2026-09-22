@@ -326,13 +326,6 @@ def main():
                 ),
             ],
 
-            PLAN_FORECAST: [
-                CallbackQueryHandler(
-                    plan_forecast_back,
-                    pattern="^plan_forecast:back$",
-                ),
-            ],
-
             PLAN_VIEW_TYPE: [
                 CallbackQueryHandler(
                     plan_view_type_selected,
