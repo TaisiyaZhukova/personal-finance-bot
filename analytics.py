@@ -28,9 +28,15 @@ from keyboards import analytics_keyboard
 from utils import (
     is_allowed,
     format_amount,
+    format_money,
     format_percent,
     format_difference,
     format_category_change,
+)
+
+from impulsivity import (
+    get_impulsivity_summary,
+    get_impulsive_expenses,
 )
 
 def compare_month_values(current, previous):
@@ -264,6 +270,146 @@ async def open_analytics(
         "Что хочешь посмотреть?",
         reply_markup=analytics_keyboard(),
     )
+
+def format_impulsivity_analysis(today):
+    """Формирует анализ импульсивных покупок за текущий месяц."""
+
+    start_date = today.replace(day=1)
+    end_date = today
+
+    summary = get_impulsivity_summary(
+        start_date,
+        end_date,
+    )
+
+    total_expenses = get_impulsive_expenses(
+        start_date,
+        end_date,
+    )
+
+    count = summary["count"]
+    amount = summary["amount"]
+    categories = summary["categories"]
+    reasons = summary["reasons"]
+
+    if total_expenses > 0:
+        percentage = (
+            amount / total_expenses * 100
+        )
+    else:
+        percentage = Decimal("0")
+
+    months = [
+        "Январь",
+        "Февраль",
+        "Март",
+        "Апрель",
+        "Май",
+        "Июнь",
+        "Июль",
+        "Август",
+        "Сентябрь",
+        "Октябрь",
+        "Ноябрь",
+        "Декабрь",
+    ]
+
+    month_name = months[today.month - 1]
+
+    lines = [
+        "🧠 Анализ импульсивности",
+        "",
+        f"{month_name} {today.strftime('%y')}",
+        "",
+        f"Всего импульсивных покупок — {count}",
+        (
+            f"На сумму — {format_money(amount)} ₽ "
+            f"({percentage:.1f}% от всех расходов)"
+        ),
+    ]
+
+    if categories:
+        lines.extend([
+            "",
+            "Категории импульсивных покупок:",
+        ])
+
+        category_emojis = {
+            "Продукты": "🍫",
+            "Кафе, рестики, доставка": "🍔",
+            "Одежда/аксессуары": "👗",
+            "Развлечение/отдых": "🎮",
+            "Красота/здоровье": "💄",
+            "Массаж": "💆",
+            "Спорт": "🏃",
+            "Подарки": "🎁",
+            "Подписки": "📱",
+            "Хобби": "🎨",
+        }
+
+        sorted_categories = sorted(
+            categories.items(),
+            key=lambda item: item[1]["amount"],
+            reverse=True,
+        )
+
+        for category, data in sorted_categories:
+            emoji = category_emojis.get(
+                category,
+                "•",
+            )
+
+            lines.append(
+                f"{emoji} {category} — "
+                f"{data['count']} покупок на "
+                f"{format_money(data['amount'])} ₽"
+            )
+
+    if reasons:
+        lines.extend([
+            "",
+            "Основные причины:",
+        ])
+
+        reason_emojis = {
+            "Захотелось вкусненького": "🍫",
+            "Хотелось себя порадовать": "😊",
+            "Стресс/плохое настроение": "😣",
+            "Усталость": "😴",
+            "Скука": "🥱",
+            "За компанию": "👯",
+            "Реклама/акция": "📢",
+            "Спонтанно понравилось": "✨",
+            "Не смогла отказаться": "🙅",
+            "Другое": "•",
+        }
+
+        for reason, reason_count in reasons.most_common():
+            emoji = reason_emojis.get(
+                reason,
+                "•",
+            )
+
+            lines.append(
+                f"{emoji} {reason} — {reason_count}"
+            )
+
+    return "\n".join(lines)
+
+async def impulsivity_analysis(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Показывает анализ импульсивных покупок."""
+
+    if not is_allowed(update):
+        return
+
+    today = datetime.now(MOSCOW_TZ).date()
+
+    text = format_impulsivity_analysis(today)
+
+    await update.message.reply_text(text)
 
 async def statistics(
     update: Update,

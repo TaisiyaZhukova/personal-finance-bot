@@ -92,6 +92,7 @@ from analytics import (
     statistics_selected,
     compare_months,
     format_month_comparison,
+    impulsivity_analysis,
 )
 
 from reports import send_weekly_report
@@ -468,6 +469,13 @@ def main():
         MessageHandler(
             filters.Regex("^📊 Статистика$"),
             statistics,
+        )
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.Regex("^🧠 Анализ импульсивности$"),
+            impulsivity_analysis,
         )
     )
 

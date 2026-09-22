@@ -14,6 +14,7 @@ from telegram.ext import ContextTypes
 from config import ALLOWED_USER_ID, MOSCOW_TZ
 from google_sheets import get_all_operations
 from utils import format_money
+from impulsivity import get_impulsivity_summary
 
 def get_weekly_data(
     start_date,
@@ -157,6 +158,16 @@ def build_weekly_report():
         previous_week_end,
     )
 
+    current_impulsivity = get_impulsivity_summary(
+        current_week_start,
+        current_week_end,
+    )
+
+    previous_impulsivity = get_impulsivity_summary(
+        previous_week_start,
+        previous_week_end,
+    )
+
     # Итог недели
     weekly_result = current_income - current_expenses
 
@@ -169,6 +180,48 @@ def build_weekly_report():
         current_expenses,
         previous_expenses,
     )
+
+    current_impulsive_count = current_impulsivity["count"]
+    previous_impulsive_count = previous_impulsivity["count"]
+
+    impulsive_difference = (
+            current_impulsive_count
+            - previous_impulsive_count
+    )
+
+    if previous_impulsive_count > 0:
+        impulsive_percent = (
+                abs(impulsive_difference)
+                / previous_impulsive_count
+                * 100
+        )
+    else:
+        impulsive_percent = None
+
+    if impulsive_difference > 0:
+        if impulsive_percent is None:
+            impulsivity_change = (
+                f"↑ {impulsive_difference} покупок (новое)"
+            )
+        else:
+            impulsivity_change = (
+                f"↑ {impulsive_difference} покупок "
+                f"({impulsive_percent:.1f}%)"
+            )
+
+    elif impulsive_difference < 0:
+        if impulsive_percent is None:
+            impulsivity_change = (
+                f"↓ {abs(impulsive_difference)} покупок"
+            )
+        else:
+            impulsivity_change = (
+                f"↓ {abs(impulsive_difference)} покупок "
+                f"({impulsive_percent:.1f}%)"
+            )
+
+    else:
+        impulsivity_change = "→ без изменений"
 
     date_range = format_week_range(
         current_week_start,
@@ -225,7 +278,12 @@ def build_weekly_report():
         "────────────────",
         "",
         "🧠 Анализ импульсивности",
-        "Функция в разработке",
+        "",
+        f"{current_impulsive_count} импульсивных покупок",
+        f"{format_money(current_impulsivity['amount'])} ₽",
+        "",
+        "По сравнению с прошлой неделей:",
+        impulsivity_change,
     ])
 
     return "\n".join(lines)
