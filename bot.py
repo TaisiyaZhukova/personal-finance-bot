@@ -283,16 +283,16 @@ def main():
             ],
 
             IMPULSIVE: [
-                MessageHandler(
-                    filters.TEXT & ~filters.COMMAND,
+                CallbackQueryHandler(
                     impulsive_selected,
+                    pattern=r"^impulsive:(yes|no)$",
                 ),
             ],
 
             IMPULSIVE_REASON: [
-                MessageHandler(
-                    filters.TEXT & ~filters.COMMAND,
+                CallbackQueryHandler(
                     impulsive_reason_selected,
+                    pattern=r"^impulsive_reason:\d+$",
                 ),
             ],
 

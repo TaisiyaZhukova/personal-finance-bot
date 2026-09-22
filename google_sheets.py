@@ -401,6 +401,8 @@ def add_operation(
     date,
     comment,
     linked_operation_id=None,
+    impulsive=False,
+    impulsive_reason="",
 ):
     """Добавляет новую операцию в таблицу."""
 
@@ -413,9 +415,11 @@ def add_operation(
         date.strftime("%d.%m.%Y"),
         operation_type,
         category,
-        str(amount),
+        float(amount),
         comment,
         linked_operation_id or "",
+        "Да" if impulsive else "Нет",
+        impulsive_reason,
     ]
 
     # Добавляем строку в конец листа

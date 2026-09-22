@@ -141,37 +141,48 @@ def cancel_keyboard():
     )
 
 def impulsive_keyboard():
-    """Создает клавиатуру для ответа об импульсивности."""
+    """Создает inline-клавиатуру для выбора импульсивности."""
 
     keyboard = [
-        ["Да", "Нет"],
+        [
+            InlineKeyboardButton(
+                "Да",
+                callback_data="impulsive:yes",
+            ),
+            InlineKeyboardButton(
+                "Нет",
+                callback_data="impulsive:no",
+            ),
+        ]
     ]
 
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-        one_time_keyboard=True,
-    )
+    return InlineKeyboardMarkup(keyboard)
 
 
 def impulsive_reason_keyboard():
-    """Создает клавиатуру с причинами импульсивной покупки."""
+    """Создает inline-клавиатуру с причинами импульсивной покупки."""
 
-    keyboard = [
-        ["Захотелось вкусненького"],
-        ["Хотелось себя порадовать"],
-        ["Стресс/плохое настроение"],
-        ["Усталость"],
-        ["Скука"],
-        ["За компанию"],
-        ["Реклама/акция"],
-        ["Спонтанно понравилось"],
-        ["Не смогла отказаться"],
-        ["Другое"],
+    reasons = [
+        "Захотелось вкусненького",
+        "Хотелось себя порадовать",
+        "Стресс / плохое настроение",
+        "Усталость",
+        "Скука",
+        "За компанию",
+        "Реклама / акция",
+        "Спонтанно понравилось",
+        "Не смогла отказаться",
+        "Другое",
     ]
 
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-        one_time_keyboard=True,
-    )
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                reason,
+                callback_data=f"impulsive_reason:{index}",
+            )
+        ]
+        for index, reason in enumerate(reasons)
+    ]
+
+    return InlineKeyboardMarkup(keyboard)

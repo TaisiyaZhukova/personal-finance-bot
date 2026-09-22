@@ -353,34 +353,7 @@ async def comment_entered(
 
             return IMPULSIVE
 
-        # Для категорий, где анализ импульсивности не нужен,
-        # сразу переходим к округлению
-        await update.message.reply_text(
-            "Принято.",
-            reply_markup=cancel_keyboard(),
-        )
-
-        keyboard = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        "Да",
-                        callback_data="rounding:yes",
-                    ),
-                    InlineKeyboardButton(
-                        "Нет",
-                        callback_data="rounding:no",
-                    ),
-                ]
-            ]
-        )
-
-        await update.message.reply_text(
-            "Округлить эту покупку до 100 ₽?",
-            reply_markup=keyboard,
-        )
-
-        return ROUNDING
+        return await show_rounding_question(update, context)
 
     # Для дохода округление не используется,
     # поэтому сразу убираем обычную клавиатуру
@@ -391,38 +364,11 @@ async def comment_entered(
 
     return await show_confirmation(update, context)
 
-async def impulsive_selected(
+async def show_rounding_question(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    """Обрабатывает ответ о том, была ли покупка импульсивной."""
-
-    text = update.message.text.strip()
-
-    if text == "❌ Отменить":
-        return await cancel_operation(update, context)
-
-    if text == "Нет":
-        context.user_data["impulsive"] = False
-        context.user_data["impulsive_reason"] = ""
-
-    elif text == "Да":
-        context.user_data["impulsive"] = True
-
-        await update.message.reply_text(
-            "Почему произошла покупка?",
-            reply_markup=impulsive_reason_keyboard(),
-        )
-
-        return IMPULSIVE_REASON
-
-    else:
-        return IMPULSIVE
-
-    await update.message.reply_text(
-        "Принято.",
-        reply_markup=cancel_keyboard(),
-    )
+    """Показывает вопрос об округлении расхода."""
 
     keyboard = InlineKeyboardMarkup(
         [
@@ -439,12 +385,51 @@ async def impulsive_selected(
         ]
     )
 
-    await update.message.reply_text(
-        "Округлить эту покупку до 100 ₽?",
-        reply_markup=keyboard,
-    )
+    if update.callback_query:
+        await update.callback_query.message.reply_text(
+            "Округлить эту покупку до 100 ₽?",
+            reply_markup=keyboard,
+        )
+    else:
+        await update.message.reply_text(
+            "Округлить эту покупку до 100 ₽?",
+            reply_markup=keyboard,
+        )
 
     return ROUNDING
+
+async def impulsive_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает выбор импульсивности покупки."""
+
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "impulsive:no":
+        context.user_data["impulsive"] = False
+        context.user_data["impulsive_reason"] = ""
+
+        await query.edit_message_text(
+            "Покупка отмечена как обычная."
+        )
+
+        await show_rounding_question(update, context)
+
+        return ROUNDING
+
+    if query.data == "impulsive:yes":
+        context.user_data["impulsive"] = True
+
+        await query.edit_message_text(
+            "Почему произошла покупка?",
+            reply_markup=impulsive_reason_keyboard(),
+        )
+
+        return IMPULSIVE_REASON
+
+    return IMPULSIVE
 
 async def impulsive_reason_selected(
     update: Update,
@@ -452,39 +437,39 @@ async def impulsive_reason_selected(
 ):
     """Сохраняет причину импульсивной покупки."""
 
-    text = update.message.text.strip()
+    query = update.callback_query
+    await query.answer()
 
-    if text == "❌ Отменить":
-        return await cancel_operation(update, context)
-
-    context.user_data["impulsive_reason"] = text
-
-    await update.message.reply_text(
-        "Принято.",
-        reply_markup=cancel_keyboard(),
+    reason_index = int(
+        query.data.split(":")[1]
     )
 
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Да",
-                    callback_data="rounding:yes",
-                ),
-                InlineKeyboardButton(
-                    "Нет",
-                    callback_data="rounding:no",
-                ),
-            ]
-        ]
+    reasons = [
+        "Захотелось вкусненького",
+        "Хотелось себя порадовать",
+        "Стресс / плохое настроение",
+        "Усталость",
+        "Скука",
+        "За компанию",
+        "Реклама / акция",
+        "Спонтанно понравилось",
+        "Не смогла отказаться",
+        "Другое",
+    ]
+
+    reason = reasons[reason_index]
+
+    context.user_data["impulsive"] = True
+    context.user_data["impulsive_reason"] = reason
+
+    await query.edit_message_text(
+        f"Причина: {reason}"
     )
 
-    await update.message.reply_text(
-        "Округлить эту покупку до 100 ₽?",
-        reply_markup=keyboard,
+    return await show_rounding_question(
+        update,
+        context,
     )
-
-    return ROUNDING
 
 async def show_confirmation(
         update: Update,
@@ -813,6 +798,14 @@ async def confirmation(
         amount=context.user_data["amount"],
         date=context.user_data["date"],
         comment=context.user_data["comment"],
+        impulsive=context.user_data.get(
+            "impulsive",
+            False,
+        ),
+        impulsive_reason=context.user_data.get(
+            "impulsive_reason",
+            "",
+        ),
     )
 
     # Если округление не было сохранено, используем Decimal("0")
