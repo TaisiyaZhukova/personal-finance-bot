@@ -25,7 +25,13 @@ from google_sheets import (
     get_month_sheet_name,
 )
 from keyboards import analytics_keyboard
-from utils import is_allowed, format_amount
+from utils import (
+    is_allowed,
+    format_amount,
+    format_percent,
+    format_difference,
+    format_category_change,
+)
 
 def compare_month_values(current, previous):
     """Считает абсолютное и процентное изменение."""
@@ -87,6 +93,36 @@ def compare_months(current_date):
 
     return result
 
+def get_month_totals(comparison):
+    """Считает общие доходы и расходы за оба месяца."""
+
+    totals = {}
+
+    for section in ("income", "expenses"):
+        previous_total = sum(
+            values["previous"]
+            for values in comparison[section].values()
+        )
+
+        current_total = sum(
+            values["current"]
+            for values in comparison[section].values()
+        )
+
+        difference, percent = compare_month_values(
+            current_total,
+            previous_total,
+        )
+
+        totals[section] = {
+            "previous": previous_total,
+            "current": current_total,
+            "difference": difference,
+            "percent": percent,
+        }
+
+    return totals
+
 def format_change(value, percent):
     """Форматирует изменение суммы и процента."""
 
@@ -103,7 +139,7 @@ def format_change(value, percent):
     return f"{sign}{amount} ({sign}{percent:.1f}%)"
 
 def format_month_comparison(comparison):
-    """Формирует сообщение со сравнением месяцев."""
+    """Формирует сравнение текущего и предыдущего месяца."""
 
     current_month = comparison["current_month"]
     previous_month = comparison["previous_month"]
@@ -111,12 +147,31 @@ def format_month_comparison(comparison):
     current_name = get_month_sheet_name(current_month)
     previous_name = get_month_sheet_name(previous_month)
 
+    totals = get_month_totals(comparison)
+
+    income = totals["income"]
+    expenses = totals["expenses"]
+
     lines = [
         "📈 Сравнение с прошлым месяцем",
         "",
         f"{previous_name} → {current_name}",
         "",
-        "Доходы:",
+        "💰 ДОХОДЫ",
+        "",
+        previous_name,
+        format_amount(income["previous"]),
+        "",
+        current_name,
+        format_amount(income["current"]),
+        "",
+        "Изменение",
+        format_difference(
+            income["difference"],
+            income["percent"],
+        ),
+        "",
+        "По категориям:",
     ]
 
     for category, values in sorted(
@@ -130,20 +185,36 @@ def format_month_comparison(comparison):
         ):
             continue
 
-        change = format_change(
-            values["difference"],
-            values["percent"],
-        )
-
         lines.append(
-            f"• {category}: "
-            f"{format_amount(values['previous'])} → "
-            f"{format_amount(values['current'])} "
-            f"{change}"
+            format_category_change(
+                category,
+                values["difference"],
+                values["percent"],
+            )
         )
 
-    lines.append("")
-    lines.append("Расходы:")
+    lines.extend(
+        [
+            "",
+            "────────────────────",
+            "",
+            "💸 РАСХОДЫ",
+            "",
+            previous_name,
+            format_amount(expenses["previous"]),
+            "",
+            current_name,
+            format_amount(expenses["current"]),
+            "",
+            "Изменение",
+            format_difference(
+                expenses["difference"],
+                expenses["percent"],
+            ),
+            "",
+            "По категориям:",
+        ]
+    )
 
     for category, values in sorted(
         comparison["expenses"].items(),
@@ -156,17 +227,26 @@ def format_month_comparison(comparison):
         ):
             continue
 
-        change = format_change(
-            values["difference"],
-            values["percent"],
+        lines.append(
+            format_category_change(
+                category,
+                values["difference"],
+                values["percent"],
+            )
         )
 
-        lines.append(
-            f"• {category}: "
-            f"{format_amount(values['previous'])} → "
-            f"{format_amount(values['current'])} "
-            f"({change})"
-        )
+    lines.extend(
+        [
+            "",
+            "────────────────────",
+            "",
+            "🏦 КАПИТАЛ",
+            "",
+            "Раздел находится в разработке.",
+            "В будущем здесь будет сравнение накоплений",
+            "за прошлый и текущий месяц.",
+        ]
+    )
 
     return "\n".join(lines)
 

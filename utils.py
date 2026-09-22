@@ -25,7 +25,65 @@ def format_money(amount):
 def format_amount(amount):
     """Форматирует денежную сумму."""
 
-    return f"{amount:,.2f}".replace(",", " ").replace(".", ",") + " ₽"
+    return (
+        f"{amount:,.2f}"
+        .replace(",", " ")
+        .replace(".", ",")
+        + " ₽"
+    )
+
+def format_percent(percent):
+    """Форматирует процентное изменение."""
+
+    if percent is None:
+        return "новое"
+
+    if percent > 0:
+        return f"↑ {percent:.1f}%"
+
+    if percent < 0:
+        return f"↓ {abs(percent):.1f}%"
+
+    return "без изменений"
+
+
+def format_difference(value, percent):
+    """Форматирует изменение суммы и процента."""
+
+    if value > 0:
+        sign = "↑"
+    elif value < 0:
+        sign = "↓"
+    else:
+        return "без изменений"
+
+    amount = format_amount(abs(value))
+
+    if percent is None:
+        return f"{sign} {amount} (новое)"
+
+    return f"{sign} {amount} ({abs(percent):.1f}%)"
+
+def format_category_change(category, difference, percent):
+    """Форматирует изменение категории."""
+
+    if difference > 0:
+        arrow = "↑"
+    elif difference < 0:
+        arrow = "↓"
+    else:
+        arrow = "→"
+
+    if percent is None:
+        percent_text = "новое"
+    else:
+        percent_text = f"{abs(percent):.1f}%"
+
+    return (
+        f"{arrow} {category} — "
+        f"{format_amount(abs(difference))} "
+        f"({percent_text})"
+    )
 
 def make_progress_bar(percent, length=20):
     """Создает визуальную шкалу выполнения плана."""
