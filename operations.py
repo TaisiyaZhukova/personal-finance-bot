@@ -34,6 +34,8 @@ from google_sheets import (
 from keyboards import (
     cancel_keyboard,
     main_keyboard,
+    impulsive_keyboard,
+    impulsive_reason_keyboard,
 )
 from states import (
     CATEGORY,
@@ -42,12 +44,17 @@ from states import (
     COMMENT,
     ROUNDING,
     CONFIRM,
+    PLAN_AMOUNT,
+    IMPULSIVE,
+    IMPULSIVE_REASON,
 )
 from utils import (
     is_allowed,
     format_money,
     make_progress_bar,
 )
+
+from impulsivity import is_impulsive_category
 
 async def start_expense(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Начинает добавление расхода"""
@@ -336,10 +343,18 @@ async def comment_entered(
 
     context.user_data["comment"] = comment
 
-    # Для расходов сначала спрашиваем про округление
+    # Для расходов проверяем, нужно ли спрашивать про импульсивность
     if context.user_data["operation_type"] == "Расход":
-        # Заменяем клавиатуру с кнопками "Пропустить" и "Отменить"
-        # на клавиатуру только с кнопкой "Отменить"
+        if is_impulsive_category(context.user_data["category"]):
+            await update.message.reply_text(
+                "Покупка была импульсивной?",
+                reply_markup=impulsive_keyboard(),
+            )
+
+            return IMPULSIVE
+
+        # Для категорий, где анализ импульсивности не нужен,
+        # сразу переходим к округлению
         await update.message.reply_text(
             "Принято.",
             reply_markup=cancel_keyboard(),
@@ -375,6 +390,101 @@ async def comment_entered(
     )
 
     return await show_confirmation(update, context)
+
+async def impulsive_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Обрабатывает ответ о том, была ли покупка импульсивной."""
+
+    text = update.message.text.strip()
+
+    if text == "❌ Отменить":
+        return await cancel_operation(update, context)
+
+    if text == "Нет":
+        context.user_data["impulsive"] = False
+        context.user_data["impulsive_reason"] = ""
+
+    elif text == "Да":
+        context.user_data["impulsive"] = True
+
+        await update.message.reply_text(
+            "Почему произошла покупка?",
+            reply_markup=impulsive_reason_keyboard(),
+        )
+
+        return IMPULSIVE_REASON
+
+    else:
+        return IMPULSIVE
+
+    await update.message.reply_text(
+        "Принято.",
+        reply_markup=cancel_keyboard(),
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Да",
+                    callback_data="rounding:yes",
+                ),
+                InlineKeyboardButton(
+                    "Нет",
+                    callback_data="rounding:no",
+                ),
+            ]
+        ]
+    )
+
+    await update.message.reply_text(
+        "Округлить эту покупку до 100 ₽?",
+        reply_markup=keyboard,
+    )
+
+    return ROUNDING
+
+async def impulsive_reason_selected(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Сохраняет причину импульсивной покупки."""
+
+    text = update.message.text.strip()
+
+    if text == "❌ Отменить":
+        return await cancel_operation(update, context)
+
+    context.user_data["impulsive_reason"] = text
+
+    await update.message.reply_text(
+        "Принято.",
+        reply_markup=cancel_keyboard(),
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Да",
+                    callback_data="rounding:yes",
+                ),
+                InlineKeyboardButton(
+                    "Нет",
+                    callback_data="rounding:no",
+                ),
+            ]
+        ]
+    )
+
+    await update.message.reply_text(
+        "Округлить эту покупку до 100 ₽?",
+        reply_markup=keyboard,
+    )
+
+    return ROUNDING
 
 async def show_confirmation(
         update: Update,

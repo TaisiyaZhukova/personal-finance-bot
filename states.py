@@ -21,3 +21,7 @@ EDIT_PLAN_AMOUNT = 12
 PLAN_VIEW_TYPE = 13
 PLAN_SETUP = 14
 PLAN_FORECAST = 15
+
+# Сценарий анализа импульсивных покупок
+IMPULSIVE = 16
+IMPULSIVE_REASON = 17

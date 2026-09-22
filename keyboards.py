@@ -11,6 +11,42 @@ from telegram import (
     ReplyKeyboardMarkup,
 )
 
+def impulsive_keyboard():
+    """Создает клавиатуру для ответа об импульсивности."""
+
+    keyboard = [
+        ["Да", "Нет"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
+def impulsive_reason_keyboard():
+    """Создает клавиатуру с причинами импульсивной покупки."""
+
+    keyboard = [
+        ["Захотелось вкусненького"],
+        ["Хотелось себя порадовать"],
+        ["Стресс / плохое настроение"],
+        ["Усталость"],
+        ["Скука"],
+        ["За компанию"],
+        ["Реклама / акция"],
+        ["Спонтанно понравилось"],
+        ["Не смогла отказаться"],
+        ["Другое"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
 def main_keyboard():
     """Создает и возвращает главное меню."""
 
@@ -102,4 +138,40 @@ def cancel_keyboard():
     return ReplyKeyboardMarkup(
         [["❌ Отменить"]],
         resize_keyboard=True,
+    )
+
+def impulsive_keyboard():
+    """Создает клавиатуру для ответа об импульсивности."""
+
+    keyboard = [
+        ["Да", "Нет"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
+def impulsive_reason_keyboard():
+    """Создает клавиатуру с причинами импульсивной покупки."""
+
+    keyboard = [
+        ["Захотелось вкусненького"],
+        ["Хотелось себя порадовать"],
+        ["Стресс/плохое настроение"],
+        ["Усталость"],
+        ["Скука"],
+        ["За компанию"],
+        ["Реклама/акция"],
+        ["Спонтанно понравилось"],
+        ["Не смогла отказаться"],
+        ["Другое"],
+    ]
+
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+        one_time_keyboard=True,
     )

@@ -42,6 +42,8 @@ from operations import (
     delete_recent_operation,
     confirm_delete_operation,
     cancel_delete_operation,
+    impulsive_selected,
+    impulsive_reason_selected,
 )
 from planning import (
     start_planning,
@@ -77,6 +79,8 @@ from states import (
     PLAN_VIEW_TYPE,
     PLAN_SETUP,
     PLAN_FORECAST,
+    IMPULSIVE,
+    IMPULSIVE_REASON,
 )
 from utils import (
     is_allowed,
@@ -275,6 +279,20 @@ def main():
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
                     comment_entered,
+                ),
+            ],
+
+            IMPULSIVE: [
+                MessageHandler(
+                    filters.TEXT & ~filters.COMMAND,
+                    impulsive_selected,
+                ),
+            ],
+
+            IMPULSIVE_REASON: [
+                MessageHandler(
+                    filters.TEXT & ~filters.COMMAND,
+                    impulsive_reason_selected,
                 ),
             ],
 
