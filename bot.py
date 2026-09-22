@@ -1,13 +1,9 @@
 import os
 import traceback
-from collections import defaultdict
-from datetime import datetime, time as dt_time, timedelta
-from decimal import Decimal, InvalidOperation
+from datetime import time as dt_time
 
 from telegram import (
     Update,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
 )
 from telegram.ext import (
     Application,
@@ -20,20 +16,14 @@ from telegram.ext import (
 )
 
 from config import (
-    ALLOWED_USER_ID,
     BOT_TOKEN,
     MOSCOW_TZ,
     WEBHOOK_SECRET,
 )
-from google_sheets import (
-    get_all_operations,
-    get_previous_balance,
-    get_current_balance,
-)
+
 from keyboards import (
     main_keyboard,
     operations_keyboard,
-    analytics_keyboard,
     capital_keyboard,
 )
 from operations import (
@@ -89,9 +79,15 @@ from states import (
 )
 from utils import (
     is_allowed,
-    format_money,
-    make_progress_bar,
 )
+
+from analytics import (
+    open_analytics,
+    statistics,
+    statistics_selected,
+)
+
+from reports import send_weekly_report
 
 # Запуск и разделы главного меню
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -130,23 +126,6 @@ async def open_operations(
         reply_markup=operations_keyboard(),
     )
 
-
-async def open_analytics(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Открывает раздел аналитики."""
-
-    if not is_allowed(update):
-        return
-
-    await update.message.reply_text(
-        "Аналитика\n\n"
-        "Что хочешь посмотреть?",
-        reply_markup=analytics_keyboard(),
-    )
-
-
 async def open_capital(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -179,198 +158,6 @@ async def back_to_main(
         reply_markup=main_keyboard(),
     )
 
-async def statistics(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Показывает кнопки выбора периода статистики"""
-
-    if not is_allowed(update):
-        return
-
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Сегодня",
-                    callback_data="stats:today",
-                ),
-                InlineKeyboardButton(
-                    "Неделя",
-                    callback_data="stats:week",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    "Этот месяц",
-                    callback_data="stats:month",
-                ),
-                InlineKeyboardButton(
-                    "Прошлый месяц",
-                    callback_data="stats:last_month",
-                ),
-            ],
-        ]
-    )
-
-    await update.message.reply_text(
-        "За какой период показать статистику?",
-        reply_markup=keyboard,
-    )
-
-
-async def statistics_selected(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Формирует статистику за выбранный период"""
-
-    query = update.callback_query
-    await query.answer()
-
-    period = query.data.split(":", 1)[1]
-
-    today = datetime.now(MOSCOW_TZ).date()      # Получение сегодняшней даты по МСК
-
-    if period == "today":
-        start = today
-        end = today
-        title = "Сегодня"
-
-    elif period == "week":
-        start = today - timedelta(days=6)       # Последние 7 дней (сегодня + 6 предыдущих дней)
-        end = today
-        title = "Последние 7 дней"
-
-    elif period == "month":
-        start = today.replace(day=1)            # Текущий месяц, переносит на дату начала месяца
-        end = today
-        title = "Этот месяц"
-
-    else:
-        first_day_current = today.replace(day=1)    # Сначала получаем начало текущего месяца
-        end = first_day_current - timedelta(days=1) # Затем отнимаем один день, переносимся на конец прошлого месяца
-        start = end.replace(day=1)                  # Переносимся на начало прошлого месяца
-        title = "Прошлый месяц"
-
-    # Получение всех операций из таблицы
-    operations = get_all_operations()
-
-    # Получение текущего баланса
-    current_balance = get_current_balance(today)
-
-    # Создание начальных значений для подсчетов
-    total_income = Decimal("0")     # Доходы
-    total_expenses = Decimal("0")   # Расходы
-    total_rounding = Decimal("0")   # Округление
-
-    # Если обратиться к отсутствующей категории будет автоматически создан Decimal()
-    categories = defaultdict(Decimal)
-
-    # Проходим по всем операциям
-    for row in operations:
-        # Если строка слишком короткая, пропускаем ее
-        if len(row) < 6:
-            continue
-
-        operation_type = row[2]
-        category = row[3]
-        amount = row[4]
-
-        # Если столбца со связанной операцией нет, используем пустую строку
-        linked_operation_id = row[6] if len(row) >= 7 else ""
-
-        try:
-            # Преобразуем дату из строки Google Sheets в объект date
-            operation_date = datetime.strptime(
-                row[1],
-                "%d.%m.%Y",
-            ).date()
-
-            # Преобразуем сумму из строки в Decimal()
-            amount = Decimal(
-                amount.replace(",", ".").replace(" ", "")
-            )
-
-        # Некорректную строку просто пропускаем
-        except (ValueError, InvalidOperation):
-            continue
-
-        # Если операция находится за пределами выбранного периода, пропускаем
-        if not start <= operation_date <= end:
-            continue
-
-        if operation_type == "Доход":
-            total_income += amount
-
-        else:
-            if linked_operation_id:     # Если есть, то это округление
-                total_expenses += amount
-                total_rounding += amount
-                categories[category] += amount  # Округление тоже относится к категории "Капитал"
-            else:                       # Если нет, то обычный расход
-                total_expenses += amount
-                categories[category] += amount  # Накапливает расходы по категориям
-
-    previous_balance = Decimal("0")
-    period_end_balance = Decimal("0")
-
-    if period == "month":
-        # B1 текущего месяца — остаток, с которого начался месяц
-        previous_balance = get_previous_balance(today)
-
-    elif period == "last_month":
-        # Для прошлого месяца нужен его B2 — остаток на конец месяца
-        period_end_balance = get_current_balance(start)
-
-    # Сборка сообщения статистики, как список отдельных строк
-    lines = [
-        f"Статистика — {title}",
-        "",
-    ]
-
-    if period == "month":
-        lines.append(
-            f"Остаток прошлого месяца: +{previous_balance} ₽"
-        )
-
-    lines.extend([
-        f"Доходы: +{total_income} ₽",
-        f"Расходы: -{total_expenses} ₽",
-        f"Округление в капитал: -{total_rounding} ₽",
-    ])
-
-    # Если есть расходы по категориям, выводим отдельный раздел
-    if categories:
-        lines.extend(["", "Расходы по категориям:"])
-
-        # Сортировка по сумме от большей к меньшей
-        for category, amount in sorted(
-            categories.items(),
-            key=lambda item: item[1],       # Сокращенная функция: из каждой пары взять второй элемент
-            reverse=True,                   # Сортировка от большего к меньшему
-        ):
-            lines.append(
-                f"• {category}: {amount} ₽"
-            )
-
-    lines.append("")
-
-    if period in ("today", "week", "month"):
-        lines.append(
-            f"Доступно на счёте сейчас: {current_balance} ₽"
-        )
-    else:
-        lines.append(
-            f"Остаток на конец месяца: {period_end_balance} ₽"
-        )
-
-    await query.message.delete()
-
-    await query.message.reply_text(
-        "\n".join(lines)
-    )
-
 async def cancel_conversation(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -386,238 +173,6 @@ async def cancel_conversation(
     )
 
     return ConversationHandler.END
-
-def get_weekly_data(
-    start_date,
-    end_date,
-):
-    """Считает доходы, расходы и категории за период."""
-
-    operations = get_all_operations()
-
-    total_income = Decimal("0")
-    total_expenses = Decimal("0")
-    categories = defaultdict(Decimal)
-
-    for row in operations:
-        if len(row) < 6:
-            continue
-
-        operation_type = row[2]
-        category = row[3]
-        amount = row[4]
-
-        try:
-            operation_date = datetime.strptime(
-                row[1],
-                "%d.%m.%Y",
-            ).date()
-
-            amount = Decimal(
-                str(amount).replace(",", ".").replace(" ", "")
-            )
-
-        except (ValueError, InvalidOperation):
-            continue
-
-        if not start_date <= operation_date <= end_date:
-            continue
-
-        if operation_type == "Доход":
-            total_income += amount
-
-        elif operation_type == "Расход":
-            total_expenses += amount
-            categories[category] += amount
-
-    return total_income, total_expenses, categories
-
-
-def format_weekly_change(
-    current,
-    previous,
-):
-    """Показывает изменение показателя относительно прошлой недели."""
-
-    difference = current - previous
-
-    if difference > 0:
-        return f"↑ {format_money(difference)} ₽"
-
-    if difference < 0:
-        return f"↓ {format_money(abs(difference))} ₽"
-
-    return "→ без изменений"
-
-
-def format_week_range(
-    start_date,
-    end_date,
-):
-    """Форматирует диапазон дат недели."""
-
-    months = [
-        "января",
-        "февраля",
-        "марта",
-        "апреля",
-        "мая",
-        "июня",
-        "июля",
-        "августа",
-        "сентября",
-        "октября",
-        "ноября",
-        "декабря",
-    ]
-
-    if (
-        start_date.month == end_date.month
-        and start_date.year == end_date.year
-    ):
-        return (
-            f"{start_date.day}–"
-            f"{end_date.day} "
-            f"{months[start_date.month - 1]}"
-        )
-
-    if start_date.year == end_date.year:
-        return (
-            f"{start_date.day} "
-            f"{months[start_date.month - 1]}–"
-            f"{end_date.day} "
-            f"{months[end_date.month - 1]}"
-        )
-
-    return (
-        f"{start_date.day} "
-        f"{months[start_date.month - 1]} "
-        f"{start_date.year}–"
-        f"{end_date.day} "
-        f"{months[end_date.month - 1]} "
-        f"{end_date.year}"
-    )
-
-
-def build_weekly_report():
-    """Формирует еженедельный финансовый отчет."""
-
-    today = datetime.now(MOSCOW_TZ).date()
-
-    # Текущая неделя: понедельник–воскресенье
-    current_week_start = (
-        today - timedelta(days=today.weekday())
-    )
-    current_week_end = current_week_start + timedelta(days=6)
-
-    # Предыдущая неделя
-    previous_week_start = current_week_start - timedelta(days=7)
-    previous_week_end = current_week_start - timedelta(days=1)
-
-    (
-        current_income,
-        current_expenses,
-        current_categories,
-    ) = get_weekly_data(
-        current_week_start,
-        current_week_end,
-    )
-
-    (
-        previous_income,
-        previous_expenses,
-        _,
-    ) = get_weekly_data(
-        previous_week_start,
-        previous_week_end,
-    )
-
-    # Итог недели
-    weekly_result = current_income - current_expenses
-
-    income_change = format_weekly_change(
-        current_income,
-        previous_income,
-    )
-
-    expense_change = format_weekly_change(
-        current_expenses,
-        previous_expenses,
-    )
-
-    date_range = format_week_range(
-        current_week_start,
-        current_week_end,
-    )
-
-    lines = [
-        "📅 Итоги недели",
-        date_range,
-        "────────────────",
-        "",
-        "📌 Итог недели",
-        f"{'+' if weekly_result >= 0 else ''}"
-        f"{format_money(weekly_result)} ₽",
-        "────────────────",
-        "",
-        "💰 Доходы",
-        f"{format_money(current_income)} ₽ "
-        f"{income_change}",
-        "────────────────",
-        "",
-        "💸 Расходы",
-        f"{format_money(current_expenses)} ₽ "
-        f"{expense_change}",
-    ]
-
-    if current_categories:
-        lines.extend([
-            "",
-            "Расходы по категориям",
-        ])
-
-        # Сначала самые большие расходы
-        for category, amount in sorted(
-            current_categories.items(),
-            key=lambda item: item[1],
-            reverse=True,
-        ):
-            lines.append(
-                f"• {category} — {format_money(amount)} ₽"
-            )
-
-    else:
-        lines.extend([
-            "",
-            "Расходов за неделю не было.",
-        ])
-
-    lines.extend([
-        "────────────────",
-        "",
-        "🏦 Капитал",
-        "Функция в разработке",
-        "────────────────",
-        "",
-        "🧠 Анализ импульсивности",
-        "Функция в разработке",
-    ])
-
-    return "\n".join(lines)
-
-
-async def send_weekly_report(
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Отправляет еженедельный отчет."""
-
-    report = build_weekly_report()
-
-    await context.bot.send_message(
-        chat_id=ALLOWED_USER_ID,
-        text=report,
-    )
-
 
 def main():
     """Запускает Telegram-бота"""
