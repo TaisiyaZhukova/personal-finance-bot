@@ -112,7 +112,7 @@ def format_month_comparison(comparison):
     previous_name = get_month_sheet_name(previous_month)
 
     lines = [
-        "Сравнение с прошлым месяцем",
+        "📈 Сравнение с прошлым месяцем",
         "",
         f"{previous_name} → {current_name}",
         "",

@@ -463,7 +463,7 @@ def main():
 
     application.add_handler(
         MessageHandler(
-            filters.Regex("^Сравнение с прошлым месяцем$"),
+            filters.Regex("^📈 Сравнение с прошлым месяцем$"),
             compare_months_message,
         )
     )
