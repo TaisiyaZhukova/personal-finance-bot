@@ -49,7 +49,6 @@ from planning import (
     start_planning,
     planning_action,
     plan_view_type_selected,
-    plan_view_back,
     plan_setup_action,
     plan_setup_back,
     plan_type_selected,
@@ -340,9 +339,11 @@ def main():
                     plan_view_type_selected,
                     pattern="^plan_view_type:",
                 ),
-                CallbackQueryHandler(
-                    plan_view_back,
-                    pattern="^plan_view:back$",
+                MessageHandler(
+                    filters.Regex(
+                        r"^(📋 Посмотреть планы|📈 Прогноз расходов|⚙️ Настроить планы|⬅️ Назад)$"
+                    ),
+                    planning_action,
                 ),
             ],
 

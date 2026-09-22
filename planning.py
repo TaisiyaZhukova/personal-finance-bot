@@ -42,7 +42,6 @@ from states import (
     EDIT_PLAN_AMOUNT,
     PLAN_VIEW_TYPE,
     PLAN_SETUP,
-    PLAN_FORECAST,
 )
 from utils import (
     is_allowed,
@@ -62,8 +61,7 @@ async def start_planning(
     context.user_data.clear()
 
     await update.message.reply_text(
-        "Планирование\n\n"
-        "Что хочешь сделать?",
+        "Планирование\n\nЧто хочешь сделать?",
         reply_markup=planning_keyboard(),
     )
 
@@ -98,12 +96,6 @@ async def planning_action(update, context):
                     InlineKeyboardButton(
                         "Расходы",
                         callback_data="plan_view_type:expense",
-                    ),
-                ],
-                [
-                    InlineKeyboardButton(
-                        "Назад",
-                        callback_data="plan_view:back",
                     ),
                 ],
             ]
@@ -174,23 +166,6 @@ async def plan_view_type_selected(
         query.message,
         operation_type,
     )
-
-async def plan_view_back(update, context):
-    """Возвращает в главное меню планирования."""
-
-    query = update.callback_query
-    await query.answer()
-
-    await query.message.edit_text(
-        "Просмотр планов завершён."
-    )
-
-    await query.message.reply_text(
-        "Планирование\n\nЧто хочешь сделать?",
-        reply_markup=planning_keyboard(),
-    )
-
-    return PLANNING_MENU
 
 async def show_plan_progress(
     message,
@@ -323,12 +298,6 @@ async def show_plan_progress(
                     callback_data="plan_view_type:expense",
                 ),
             ],
-            [
-                InlineKeyboardButton(
-                    "Назад",
-                    callback_data="plan_view:back",
-                )
-            ],
         ]
     )
 
@@ -404,8 +373,11 @@ async def plan_setup_action(
 
     if value == "back":
         await query.message.edit_text(
-            "Планирование\n\n"
-            "Что хочешь сделать?",
+            "Настройка планов отменена."
+        )
+
+        await query.message.reply_text(
+            "Планирование\n\nЧто хочешь сделать?",
             reply_markup=planning_keyboard(),
         )
 
@@ -478,8 +450,10 @@ async def show_next_plan_category(
                 reply_markup=planning_keyboard(),
             )
         else:
-            await message.edit_text(
-                text,
+            await message.edit_text(text)
+
+            await message.reply_text(
+                "Планирование\n\nЧто хочешь сделать?",
                 reply_markup=planning_keyboard(),
             )
 
@@ -618,7 +592,11 @@ async def plan_category_action(
         if not success:
             await query.message.edit_text(
                 "Не удалось записать план.\n"
-                "Проверь, что лист текущего месяца существует.",
+                "Проверь, что лист текущего месяца существует."
+            )
+
+            await query.message.reply_text(
+                "Планирование\n\nЧто хочешь сделать?",
                 reply_markup=planning_keyboard(),
             )
 
@@ -641,10 +619,15 @@ async def plan_category_action(
 
     if action == "finish":
         await query.message.edit_text(
-            "Настройка планов завершена.\n\n"
-            "Что хочешь сделать?",
+            "Настройка завершена."
+        )
+
+        await query.message.reply_text(
+            "Планирование\n\nЧто хочешь сделать?",
             reply_markup=planning_keyboard(),
         )
+
+        context.user_data.clear()
 
         return PLANNING_MENU
 
@@ -1079,20 +1062,3 @@ async def show_expense_forecast(message):
         text,
         reply_markup=planning_keyboard(),
     )
-
-async def plan_forecast_back(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает в меню планирования."""
-
-    query = update.callback_query
-    await query.answer()
-
-    await query.message.edit_text(
-        "Планирование\n\n"
-        "Что хочешь сделать?",
-        reply_markup=planning_keyboard(),
-    )
-
-    return PLANNING_MENU
