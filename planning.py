@@ -409,12 +409,6 @@ async def plan_setup_back(
                         callback_data="plan_setup:one",
                     )
                 ],
-                [
-                    InlineKeyboardButton(
-                        "Назад",
-                        callback_data="plan_setup:back",
-                    )
-                ],
             ]
         ),
     )
