@@ -59,7 +59,6 @@ from planning import (
     edit_plan_back,
     edit_plan_amount_entered,
     edit_plan_amount_back,
-    plan_forecast_back,
 )
 from states import (
     CATEGORY,
