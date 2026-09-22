@@ -343,6 +343,11 @@ async def comment_entered(
 
     context.user_data["comment"] = comment
 
+    await update.message.reply_text(
+        "Принято.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+
     # Для расходов проверяем, нужно ли спрашивать про импульсивность
     if context.user_data["operation_type"] == "Расход":
         if is_impulsive_category(context.user_data["category"]):
