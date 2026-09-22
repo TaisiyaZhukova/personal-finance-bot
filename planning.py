@@ -73,6 +73,7 @@ async def start_planning(
     )
 
     return PLANNING_MENU
+
 async def planning_action(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -191,6 +192,7 @@ async def planning_action(
         return PLAN_FORECAST
 
     return PLANNING_MENU
+
 async def plan_view_type_selected(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -211,6 +213,7 @@ async def plan_view_type_selected(
         query.message,
         operation_type,
     )
+
 async def plan_view_back(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -227,6 +230,7 @@ async def plan_view_back(
     )
 
     return PLANNING_MENU
+
 async def show_plan_progress(
     message,
     operation_type,
@@ -371,6 +375,7 @@ async def show_plan_progress(
         "\n".join(lines),
         reply_markup=keyboard,
     )
+
 async def plan_setup_action(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -444,6 +449,7 @@ async def plan_setup_action(
         )
 
         return PLANNING_MENU
+
 async def plan_setup_back(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -481,6 +487,7 @@ async def plan_setup_back(
     )
 
     return PLAN_SETUP
+
 async def show_next_plan_category(
     message,
     context: ContextTypes.DEFAULT_TYPE,
@@ -585,6 +592,7 @@ async def show_next_plan_category(
         )
 
     return PLAN_CATEGORY_ACTION
+
 async def plan_type_selected(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -607,6 +615,7 @@ async def plan_type_selected(
         query.message,
         context,
     )
+
 async def plan_category_action(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -708,7 +717,10 @@ async def plan_category_action(
         return PLAN_TYPE
 
     return PLAN_CATEGORY_ACTION
+
 async def plan_amount_entered(update, context):
+    """Принимает и сохраняет сумму плана."""
+    
     text = update.message.text.strip()
 
     if text == "❌ Отменить":
@@ -770,6 +782,7 @@ async def plan_amount_entered(update, context):
             f"План категории «{category}» сохранён: {amount} ₽"
         ),
     )
+
 async def edit_plan_type_selected(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -823,6 +836,7 @@ async def edit_plan_type_selected(
     )
 
     return EDIT_PLAN_CATEGORY
+
 async def edit_plan_category_selected(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -865,6 +879,7 @@ async def edit_plan_category_selected(
     )
 
     return EDIT_PLAN_AMOUNT
+
 async def edit_plan_back(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -901,6 +916,7 @@ async def edit_plan_back(
     )
 
     return EDIT_PLAN_TYPE
+
 async def edit_plan_amount_entered(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -966,6 +982,7 @@ async def edit_plan_amount_entered(
     context.user_data.clear()
 
     return PLANNING_MENU
+
 async def edit_plan_amount_back(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -1006,6 +1023,7 @@ async def edit_plan_amount_back(
     )
 
     return EDIT_PLAN_CATEGORY
+
 async def show_expense_forecast(message):
     """Показывает прогноз расходов до конца месяца."""
 
@@ -1111,6 +1129,7 @@ async def show_expense_forecast(message):
         text,
         reply_markup=keyboard,
     )
+
 async def plan_forecast_back(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,

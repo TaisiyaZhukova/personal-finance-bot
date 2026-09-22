@@ -42,7 +42,6 @@ from states import (
     COMMENT,
     ROUNDING,
     CONFIRM,
-    PLAN_AMOUNT,
 )
 from utils import (
     is_allowed,

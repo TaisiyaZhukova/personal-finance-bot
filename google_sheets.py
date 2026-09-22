@@ -20,6 +20,12 @@ credentials = Credentials.from_service_account_file(
     scopes=SCOPES,
 )
 
+# Диапазоны Google Sheets
+CATEGORY_RANGE = "A7:A11"
+EXPENSE_CATEGORY_RANGE = "A16:A38"
+DATE_RANGE = "E5:AI5"
+BALANCE_DATE_RANGE = "E14:AI14"
+
 # Подключаемся к Google Sheets и открываем нужную таблицу
 client = gspread.authorize(credentials)
 spreadsheet = client.open_by_key(SPREADSHEET_ID)
@@ -45,7 +51,6 @@ MONTH_NAMES = [
 
 
 # Работа с месячными листами
-
 def get_month_sheet_name(operation_date):
     """Возвращает название листа месяца по дате операции."""
 
@@ -74,9 +79,9 @@ def get_categories(operation_type):
 
     # Для разных типов операций используются разные диапазоны
     if operation_type == "Расход":
-        values = template_sheet.get("A16:A38")
+        values = template_sheet.get(EXPENSE_CATEGORY_RANGE)
     else:
-        values = template_sheet.get("A7:A11")
+        values = template_sheet.get(CATEGORY_RANGE)
 
     categories = []
 
@@ -99,10 +104,10 @@ def get_plan_cell(month_date, operation_type, category):
         return None, None
 
     if operation_type == "Доход":
-        category_range = "A7:A11"
+        category_range = CATEGORY_RANGE
         first_row = 7
     else:
-        category_range = "A16:A38"
+        category_range = EXPENSE_CATEGORY_RANGE
         first_row = 16
 
     values = month_sheet.get(category_range)
@@ -217,12 +222,12 @@ def find_operation_cell(operation_date, operation_type, category):
 
     # В таблице доходы и расходы находятся в разных диапазонах
     if operation_type == "Доход":
-        category_range = "A7:A11"
-        day_range = "E5:AI5"
+        category_range = CATEGORY_RANGE
+        day_range = DATE_RANGE
         first_category_row = 7
     else:
-        category_range = "A16:A38"
-        day_range = "E14:AI14"
+        category_range = EXPENSE_CATEGORY_RANGE
+        day_range = BALANCE_DATE_RANGE
         first_category_row = 16
 
     categories = month_sheet.get(category_range)
@@ -358,7 +363,7 @@ def add_operation(
         date.strftime("%d.%m.%Y"),
         operation_type,
         category,
-        float(amount),
+        str(amount),
         comment,
         linked_operation_id or "",
     ]
