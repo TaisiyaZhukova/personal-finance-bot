@@ -361,13 +361,6 @@ async def comment_entered(
 
         return await show_rounding_question(update, context)
 
-    # Для дохода округление не используется,
-    # поэтому сразу убираем обычную клавиатуру
-    await update.message.reply_text(
-        "Принято.",
-        reply_markup=ReplyKeyboardRemove(),
-    )
-
     return await show_confirmation(update, context)
 
 async def show_rounding_question(
