@@ -114,36 +114,19 @@ def capital_keyboard():
     )
 
 def planning_keyboard():
-    """Создаёт меню планирования."""
+    """Создаёт основное меню планирования."""
 
     keyboard = [
-        [
-            InlineKeyboardButton(
-                "Посмотреть планы",
-                callback_data="planning:view",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "Настроить планы",
-                callback_data="planning:setup",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "Прогноз расходов",
-                callback_data="planning:forecast",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "Назад",
-                callback_data="planning:back",
-            )
-        ],
+        ["📋 Посмотреть планы"],
+        ["📈 Прогноз расходов"],
+        ["⚙️ Настроить планы"],
+        ["⬅️ Назад"],
     ]
 
-    return InlineKeyboardMarkup(keyboard)
+    return ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True,
+    )
 
 def cancel_keyboard():
     """Создаёт клавиатуру с кнопкой отмены."""

@@ -67,38 +67,27 @@ async def start_planning(
         reply_markup=planning_keyboard(),
     )
 
-    await update.message.reply_text(
-        "Можешь отменить планирование в любой момент.",
-        reply_markup=cancel_keyboard(),
-    )
-
     return PLANNING_MENU
 
-async def planning_action(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Обрабатывает выбор действия в разделе планирования"""
+async def planning_action(update, context):
+    """Обрабатывает главное меню планирования."""
 
-    query = update.callback_query
-    await query.answer()
+    if not is_allowed(update):
+        return ConversationHandler.END
 
-    action = query.data.split(":", 1)[1]
+    action = update.message.text
 
-    if action == "back":
+    if action == "⬅️ Назад":
         context.user_data.clear()
 
-        await query.message.delete()
-
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            text="Что ещё?",
+        await update.message.reply_text(
+            "Что ещё?",
             reply_markup=main_keyboard(),
         )
 
         return ConversationHandler.END
 
-    if action == "view":
+    if action == "📋 Посмотреть планы":
         keyboard = InlineKeyboardMarkup(
             [
                 [
@@ -115,81 +104,53 @@ async def planning_action(
                     InlineKeyboardButton(
                         "Назад",
                         callback_data="plan_view:back",
-                    )
+                    ),
                 ],
             ]
         )
 
-        await query.message.edit_text(
-            "Что хочешь посмотреть?",
+        await update.message.reply_text(
+            "Какие планы посмотреть?",
             reply_markup=keyboard,
         )
 
         return PLAN_VIEW_TYPE
 
+    if action == "📈 Прогноз расходов":
+        await show_expense_forecast(update.message)
 
-    elif action == "setup":
+        return PLANNING_MENU
 
-        await query.message.edit_text(
-
-            "Настройка планов\n\n"
-
+    if action == "⚙️ Настроить планы":
+        await update.message.reply_text(
+            "Настройка планов.\n\n"
             "Что хочешь сделать?",
+            reply_markup=cancel_keyboard(),
+        )
 
-            reply_markup=InlineKeyboardMarkup(
-
+        keyboard = InlineKeyboardMarkup(
+            [
                 [
+                    InlineKeyboardButton(
+                        "Настроить все планы",
+                        callback_data="plan_setup:all",
+                    ),
+                ],
+                [
+                    InlineKeyboardButton(
+                        "Настроить один план",
+                        callback_data="plan_setup:one",
+                    ),
+                ],
+            ]
+        )
 
-                    [
-
-                        InlineKeyboardButton(
-
-                            "Настроить все планы",
-
-                            callback_data="plan_setup:all",
-
-                        )
-
-                    ],
-
-                    [
-
-                        InlineKeyboardButton(
-
-                            "Настроить один план",
-
-                            callback_data="plan_setup:one",
-
-                        )
-
-                    ],
-
-                    [
-
-                        InlineKeyboardButton(
-
-                            "Назад",
-
-                            callback_data="plan_setup:back",
-
-                        )
-
-                    ],
-
-                ]
-
-            ),
-
+        await update.message.reply_text(
+            "Выбери вариант:",
+            reply_markup=keyboard,
         )
 
         return PLAN_SETUP
-
-
-    elif action == "forecast":
-
-        await show_expense_forecast(query.message)
-
-        return PLAN_FORECAST
 
     return PLANNING_MENU
 
@@ -214,18 +175,18 @@ async def plan_view_type_selected(
         operation_type,
     )
 
-async def plan_view_back(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    """Возвращает в меню планирования."""
+async def plan_view_back(update, context):
+    """Возвращает в главное меню планирования."""
 
     query = update.callback_query
     await query.answer()
 
     await query.message.edit_text(
-        "Планирование\n\n"
-        "Что хочешь сделать?",
+        "Просмотр планов завершён."
+    )
+
+    await query.message.reply_text(
+        "Планирование\n\nЧто хочешь сделать?",
         reply_markup=planning_keyboard(),
     )
 
@@ -1114,20 +1075,9 @@ async def show_expense_forecast(message):
         f"{days_passed} день прошло · {days_left} дней осталось"
     )
 
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "Назад",
-                    callback_data="plan_forecast:back",
-                )
-            ]
-        ]
-    )
-
-    await message.edit_text(
+    await message.reply_text(
         text,
-        reply_markup=keyboard,
+        reply_markup=planning_keyboard(),
     )
 
 async def plan_forecast_back(

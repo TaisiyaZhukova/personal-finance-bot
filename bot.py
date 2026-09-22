@@ -313,9 +313,11 @@ def main():
 
             # Главное меню планирования
             PLANNING_MENU: [
-                CallbackQueryHandler(
+                MessageHandler(
+                    filters.Regex(
+                        r"^(📋 Посмотреть планы|📈 Прогноз расходов|⚙️ Настроить планы|⬅️ Назад)$"
+                    ),
                     planning_action,
-                    pattern="^planning:",
                 ),
             ],
 
