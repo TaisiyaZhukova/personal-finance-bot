@@ -1,6 +1,6 @@
 import os
 import traceback
-from datetime import time as dt_time
+from datetime import datetime, time as dt_time
 
 from telegram import (
     Update,
@@ -25,6 +25,7 @@ from keyboards import (
     main_keyboard,
     operations_keyboard,
     capital_keyboard,
+    analytics_keyboard,
 )
 from operations import (
     start_expense,
@@ -85,9 +86,34 @@ from analytics import (
     open_analytics,
     statistics,
     statistics_selected,
+    compare_months,
+    format_month_comparison,
 )
 
 from reports import send_weekly_report
+
+async def compare_months_message(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Показывает сравнение текущего и предыдущего месяца."""
+
+    if not is_allowed(update):
+        return
+
+    comparison = compare_months(
+        datetime.now(MOSCOW_TZ).date()
+    )
+
+    if comparison is None:
+        await update.message.reply_text(
+            "Не удалось получить данные текущего или прошлого месяца."
+        )
+        return
+
+    text = format_month_comparison(comparison)
+
+    await update.message.reply_text(text)
 
 # Запуск и разделы главного меню
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -432,6 +458,13 @@ def main():
         CallbackQueryHandler(
             statistics_selected,
             pattern="^stats:",
+        )
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.Regex("^Сравнение с прошлым месяцем$"),
+            compare_months_message,
         )
     )
 

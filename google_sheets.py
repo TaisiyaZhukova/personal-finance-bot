@@ -51,6 +51,56 @@ MONTH_NAMES = [
 
 
 # Работа с месячными листами
+def get_month_data(month_date):
+    """Получает доходы и расходы с месячного листа."""
+
+    month_sheet = get_month_sheet(month_date)
+
+    if month_sheet is None:
+        return None
+
+    income_categories = month_sheet.get("A7:A11")
+    income_values = month_sheet.get("C7:C11")
+
+    expense_categories = month_sheet.get("A16:A38")
+    expense_values = month_sheet.get("C16:C38")
+
+    income = {}
+    expenses = {}
+
+    for index, row in enumerate(income_categories):
+        if not row or not row[0].strip():
+            continue
+
+        category = row[0].strip()
+        value = income_values[index][0] if index < len(income_values) and income_values[index] else "0"
+
+        try:
+            income[category] = Decimal(
+                str(value).replace(" ", "").replace(",", ".")
+            )
+        except InvalidOperation:
+            income[category] = Decimal("0")
+
+    for index, row in enumerate(expense_categories):
+        if not row or not row[0].strip():
+            continue
+
+        category = row[0].strip()
+        value = expense_values[index][0] if index < len(expense_values) and expense_values[index] else "0"
+
+        try:
+            expenses[category] = Decimal(
+                str(value).replace(" ", "").replace(",", ".")
+            )
+        except InvalidOperation:
+            expenses[category] = Decimal("0")
+
+    return {
+        "income": income,
+        "expenses": expenses,
+    }
+
 def get_month_sheet_name(operation_date):
     """Возвращает название листа месяца по дате операции."""
 

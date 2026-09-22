@@ -22,6 +22,11 @@ def format_money(amount):
 
     return f"{amount:,.2f}".replace(",", " ").replace(".", ",")
 
+def format_amount(amount):
+    """Форматирует денежную сумму."""
+
+    return f"{amount:,.2f}".replace(",", " ").replace(".", ",") + " ₽"
+
 def make_progress_bar(percent, length=20):
     """Создает визуальную шкалу выполнения плана."""
 

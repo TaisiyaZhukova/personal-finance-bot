@@ -21,9 +21,154 @@ from google_sheets import (
     get_all_operations,
     get_previous_balance,
     get_current_balance,
+    get_month_data,
+    get_month_sheet_name,
 )
 from keyboards import analytics_keyboard
-from utils import is_allowed
+from utils import is_allowed, format_amount
+
+def compare_month_values(current, previous):
+    """Считает абсолютное и процентное изменение."""
+
+    difference = current - previous
+
+    if previous == 0:
+        return difference, None
+
+    percent = difference / previous * Decimal("100")
+
+    return difference, percent
+
+def compare_months(current_date):
+    """Сравнивает текущий месяц с предыдущим."""
+
+    current_month_data = get_month_data(current_date)
+
+    previous_month_date = current_date.replace(day=1) - timedelta(days=1)
+    previous_month_data = get_month_data(previous_month_date)
+
+    if current_month_data is None or previous_month_data is None:
+        return None
+
+    result = {
+        "current_month": current_date,
+        "previous_month": previous_month_date,
+        "income": {},
+        "expenses": {},
+    }
+
+    for section in ("income", "expenses"):
+        current_values = current_month_data[section]
+        previous_values = previous_month_data[section]
+
+        categories = set(current_values) | set(previous_values)
+
+        for category in categories:
+            current_value = current_values.get(
+                category,
+                Decimal("0"),
+            )
+            previous_value = previous_values.get(
+                category,
+                Decimal("0"),
+            )
+
+            difference, percent = compare_month_values(
+                current_value,
+                previous_value,
+            )
+
+            result[section][category] = {
+                "current": current_value,
+                "previous": previous_value,
+                "difference": difference,
+                "percent": percent,
+            }
+
+    return result
+
+def format_change(value, percent):
+    """Форматирует изменение суммы и процента."""
+
+    if value > 0:
+        sign = "+"
+    else:
+        sign = ""
+
+    amount = format_amount(value)
+
+    if percent is None:
+        return f"{sign}{amount} (новое)"
+
+    return f"{sign}{amount} ({sign}{percent:.1f}%)"
+
+def format_month_comparison(comparison):
+    """Формирует сообщение со сравнением месяцев."""
+
+    current_month = comparison["current_month"]
+    previous_month = comparison["previous_month"]
+
+    current_name = get_month_sheet_name(current_month)
+    previous_name = get_month_sheet_name(previous_month)
+
+    lines = [
+        "Сравнение с прошлым месяцем",
+        "",
+        f"{previous_name} → {current_name}",
+        "",
+        "Доходы:",
+    ]
+
+    for category, values in sorted(
+        comparison["income"].items(),
+        key=lambda item: abs(item[1]["difference"]),
+        reverse=True,
+    ):
+        if (
+            values["current"] == 0
+            and values["previous"] == 0
+        ):
+            continue
+
+        change = format_change(
+            values["difference"],
+            values["percent"],
+        )
+
+        lines.append(
+            f"• {category}: "
+            f"{format_amount(values['previous'])} → "
+            f"{format_amount(values['current'])} "
+            f"{change}"
+        )
+
+    lines.append("")
+    lines.append("Расходы:")
+
+    for category, values in sorted(
+        comparison["expenses"].items(),
+        key=lambda item: abs(item[1]["difference"]),
+        reverse=True,
+    ):
+        if (
+            values["current"] == 0
+            and values["previous"] == 0
+        ):
+            continue
+
+        change = format_change(
+            values["difference"],
+            values["percent"],
+        )
+
+        lines.append(
+            f"• {category}: "
+            f"{format_amount(values['previous'])} → "
+            f"{format_amount(values['current'])} "
+            f"({change})"
+        )
+
+    return "\n".join(lines)
 
 async def open_analytics(
     update: Update,
