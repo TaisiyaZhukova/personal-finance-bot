@@ -30,6 +30,21 @@ from states import (
     PLAN_FORECAST,
 )
 
+from keyboards import (
+    main_keyboard,
+    operations_keyboard,
+    analytics_keyboard,
+    capital_keyboard,
+    planning_keyboard,
+    cancel_keyboard,
+)
+
+from utils import (
+    is_allowed,
+    format_money,
+    make_progress_bar,
+)
+
 # Основные классы Телеграм
 from telegram import (
     Update,                 # Входящее событие от ТГ
@@ -67,130 +82,7 @@ from google_sheets import (
     get_category_plans,
 )
 
-def is_allowed(update: Update) -> bool:
-    """Проверяет, что ботом пользуется разрешённый пользователь."""
-
-    user = update.effective_user    # Получение пользователя, который зашел в бота и начал диалог
-
-    # Пользователь должен существовать и иметь разрешённый ID.
-    return user is not None and user.id == ALLOWED_USER_ID
-
-
-def main_keyboard():
-    """Создает и возвращает главное меню."""
-
-    keyboard = [
-        ["💸 Операции", "📊 Аналитика"],
-        ["📅 Планирование", "🏦 Капитал"],
-    ]
-
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-    )
-
-
-def operations_keyboard():
-    """Создает меню операций."""
-
-    keyboard = [
-        ["➖ Расход", "💰 Доход"],
-        ["📋 Последние операции"],
-        ["⬅️ Назад"],
-    ]
-
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-    )
-
-
-def analytics_keyboard():
-    """Создает меню аналитики."""
-
-    keyboard = [
-        ["📊 Статистика"],
-        ["⬅️ Назад"],
-    ]
-
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-    )
-
-
-def capital_keyboard():
-    """Создает меню раздела капитала."""
-
-    keyboard = [
-        ["⬅️ Назад"],
-    ]
-
-    return ReplyKeyboardMarkup(
-        keyboard,
-        resize_keyboard=True,
-    )
-
-
-def planning_keyboard():
-    """Создаёт меню планирования."""
-
-    keyboard = [
-        [
-            InlineKeyboardButton(
-                "Посмотреть планы",
-                callback_data="planning:view",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "Настроить планы",
-                callback_data="planning:setup",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "Прогноз расходов",
-                callback_data="planning:forecast",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "Назад",
-                callback_data="planning:back",
-            )
-        ],
-    ]
-
-    return InlineKeyboardMarkup(keyboard)
-
-
-def cancel_keyboard():
-    """Создаёт клавиатуру с кнопкой отмены."""
-
-    return ReplyKeyboardMarkup(
-        [["❌ Отменить"]],
-        resize_keyboard=True,
-    )
-
-
-def format_money(amount):
-    """Форматирует денежную сумму для отображения."""
-
-    return f"{amount:,.2f}".replace(",", " ").replace(".", ",")
-
-
-def make_progress_bar(percent, length=20):
-    """Создает визуальную шкалу выполнения плана."""
-
-    filled = min(int(percent / 100 * length), length)
-    empty = length - filled
-
-    return "█" * filled + "░" * empty
-
 # Запуск и разделы главного меню
-
-
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Запускает бота и показывает главное меню"""
 
