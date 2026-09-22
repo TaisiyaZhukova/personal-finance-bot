@@ -935,16 +935,22 @@ async def edit_plan_amount_back(
     categories = get_categories(operation_type)
 
     buttons = []
+    row = []
 
     for category in categories:
-        buttons.append(
-            [
-                InlineKeyboardButton(
-                    category,
-                    callback_data=f"edit_category:{category}",
-                )
-            ]
+        row.append(
+            InlineKeyboardButton(
+                category,
+                callback_data=f"edit_category:{category}",
+            )
         )
+
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+
+    if row:
+        buttons.append(row)
 
     buttons.append(
         [
