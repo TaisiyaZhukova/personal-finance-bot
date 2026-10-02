@@ -104,7 +104,7 @@ async def weekly_report_trigger(update, context):
     now = datetime.now(MOSCOW_TZ)
 
     # Отчет запускается только по воскресеньям.
-    if now.weekday() != 4:
+    if now.weekday() != 6:
         return
 
     # Если 20:00 уже наступило, отправляем отчет сразу.
