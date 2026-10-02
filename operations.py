@@ -30,6 +30,7 @@ from google_sheets import (
     delete_operation,
     get_all_operations,
     get_category_plans,
+    get_current_balance,
 )
 from keyboards import (
     cancel_keyboard,
@@ -834,6 +835,9 @@ async def confirmation(
     amount = context.user_data["amount"]
     category = context.user_data["category"]
     operation_date = context.user_data["date"]
+    current_balance = get_current_balance(
+        datetime.now(MOSCOW_TZ).date()
+    )
 
     warnings = []
 
@@ -867,14 +871,14 @@ async def confirmation(
             f"Сохранено!\n\n"
             f"{operation_type}: {amount} ₽\n"
             f"Округление в капитал: +{rounding_amount} ₽\n"
-            f"Всего списано: {amount + rounding_amount} ₽\n"
-            f"ID операции: {operation_id}"
+            f"Всего списано: {amount + rounding_amount} ₽\n\n"
+            f"Доступно на счёте: {current_balance} ₽"
         )
     else:
         result_text = (
             f"Сохранено!\n\n"
-            f"{operation_type}: {amount} ₽\n"
-            f"ID операции: {operation_id}"
+            f"{operation_type}: {amount} ₽\n\n"
+            f"Доступно на счёте: {current_balance} ₽"
         )
 
     await query.message.delete()

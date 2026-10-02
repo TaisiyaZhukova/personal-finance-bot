@@ -299,3 +299,28 @@ async def send_weekly_report(
         chat_id=ALLOWED_USER_ID,
         text=report,
     )
+
+def get_week_key():
+    """Возвращает дату понедельника текущей недели."""
+    today = datetime.now(MOSCOW_TZ).date()
+    monday = today - timedelta(days=today.weekday())
+
+    return monday.isoformat()
+
+
+async def send_weekly_report_once(context):
+    """Отправляет отчет, если за эту неделю его еще не было."""
+    week_key = get_week_key()
+
+    sent_week = context.application.bot_data.get(
+        "weekly_report_sent"
+    )
+
+    if sent_week == week_key:
+        return
+
+    await send_weekly_report(context)
+
+    context.application.bot_data[
+        "weekly_report_sent"
+    ] = week_key

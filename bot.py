@@ -1,6 +1,6 @@
 import os
 import traceback
-from datetime import datetime, time as dt_time
+from datetime import datetime
 
 from telegram import (
     Update,
@@ -93,7 +93,46 @@ from analytics import (
     impulsivity_analysis,
 )
 
-from reports import send_weekly_report
+from reports import send_weekly_report_once
+
+async def weekly_report_trigger(update, context):
+    """Обрабатывает сообщение для запуска еженедельного отчета."""
+
+    if not is_allowed(update):
+        return
+
+    now = datetime.now(MOSCOW_TZ)
+
+    # Отчет запускается только по воскресеньям.
+    if now.weekday() != 4:
+        return
+
+    # Если 20:00 уже наступило, отправляем отчет сразу.
+    if now.hour >= 20:
+        await send_weekly_report_once(context)
+        return
+
+    # Иначе планируем отправку на 20:00.
+    target_time = now.replace(
+        hour=20,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+
+    # Не создаем несколько одинаковых задач.
+    existing_jobs = context.job_queue.get_jobs_by_name(
+        "weekly_report_trigger"
+    )
+
+    if existing_jobs:
+        return
+
+    context.job_queue.run_once(
+        send_weekly_report_once,
+        when=target_time,
+        name="weekly_report_trigger",
+    )
 
 async def compare_months_message(
     update: Update,
@@ -217,17 +256,6 @@ def main():
         .get_updates_connect_timeout(30)
         .get_updates_read_timeout(30)
         .build()
-    )
-
-    application.job_queue.run_daily(
-        send_weekly_report,
-        time=dt_time(
-            hour=20,
-            minute=0,
-            tzinfo=MOSCOW_TZ,
-        ),
-        days=(0,),
-        name="weekly_report",
     )
 
     # Создание машины состояний для сценария добавления операции
@@ -416,6 +444,13 @@ def main():
     # Отдельно, потому что /start - это ТГ-команда и для нее используется CommandHandler
     application.add_handler(
         CommandHandler("start", start)
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.Regex(r"^Мои итоги недели$"),
+            weekly_report_trigger,
+        )
     )
 
     # Добавляем машину состояний
