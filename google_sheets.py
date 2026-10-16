@@ -21,10 +21,10 @@ credentials = Credentials.from_service_account_file(
 )
 
 # Диапазоны Google Sheets
-CATEGORY_RANGE = "A7:A11"
-EXPENSE_CATEGORY_RANGE = "A16:A38"
+CATEGORY_RANGE = "A7:A12"
+EXPENSE_CATEGORY_RANGE = "A17:A39"
 DATE_RANGE = "E5:AI5"
-BALANCE_DATE_RANGE = "E14:AI14"
+BALANCE_DATE_RANGE = "E15:AI15"
 
 # Подключаемся к Google Sheets и открываем нужную таблицу
 client = gspread.authorize(credentials)
@@ -59,11 +59,11 @@ def get_month_data(month_date):
     if month_sheet is None:
         return None
 
-    income_categories = month_sheet.get("A7:A11")
-    income_values = month_sheet.get("C7:C11")
+    income_categories = month_sheet.get("A7:A12")
+    income_values = month_sheet.get("C7:C12")
 
-    expense_categories = month_sheet.get("A16:A38")
-    expense_values = month_sheet.get("C16:C38")
+    expense_categories = month_sheet.get("A17:A39")
+    expense_values = month_sheet.get("C17:C39")
 
     income = {}
     expenses = {}
@@ -158,7 +158,7 @@ def get_plan_cell(month_date, operation_type, category):
         first_row = 7
     else:
         category_range = EXPENSE_CATEGORY_RANGE
-        first_row = 16
+        first_row = 17
 
     values = month_sheet.get(category_range)
 
@@ -179,9 +179,9 @@ def get_category_plans(month_date, operation_type):
         return {}
 
     if operation_type == "Доход":
-        data = month_sheet.get("A7:B11")
+        data = month_sheet.get("A7:B12")
     else:
-        data = month_sheet.get("A16:B38")
+        data = month_sheet.get("A17:B39")
 
     plans = {}
 
@@ -278,7 +278,7 @@ def find_operation_cell(operation_date, operation_type, category):
     else:
         category_range = EXPENSE_CATEGORY_RANGE
         day_range = BALANCE_DATE_RANGE
-        first_category_row = 16
+        first_category_row = 17
 
     categories = month_sheet.get(category_range)
 
